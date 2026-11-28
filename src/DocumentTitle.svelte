@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { FormEventHandler } from "svelte/elements";
   import appState, { triggerSaveNeeded, storeUndoDiff } from "./stores.svelte";
 
   interface Props {
@@ -10,10 +11,28 @@
   }: Props = $props();
 
   let spellcheck = $state(false);
+  let lastKnownTitle = "";
+  let isDirty = false;
 
-  function handleFocusOut() {
+  $effect(() => {
+    if (title !== lastKnownTitle) {
+      isDirty = false;
+      lastKnownTitle = title;
+    }
+  });
+
+  const handleInput: FormEventHandler<HTMLHeadingElement> = (e) => {
+    isDirty = true;
+    lastKnownTitle = e.currentTarget.textContent ?? "";
+    triggerSaveNeeded();
+  };
+
+  function handleFocusOut(e: FocusEvent) {
     spellcheck = false;
-    storeUndoDiff("Edit Sheet Title");
+    if (isDirty && (e.currentTarget as HTMLHeadingElement).isConnected) {
+      isDirty = false;
+      storeUndoDiff("Edit Sheet Title");
+    }
   }
 </script>
 
@@ -42,7 +61,7 @@
   onfocusout={handleFocusOut}
   contenteditable="true"
   bind:textContent={title}
-  oninput={() => triggerSaveNeeded()}
+  oninput={handleInput}
   {spellcheck}
 >
 </h1>
