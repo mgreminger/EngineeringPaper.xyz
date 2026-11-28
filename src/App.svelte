@@ -2811,7 +2811,6 @@ Please include a link to this sheet in the email to assist in debugging the prob
     <div id="sheet">
       <DocumentTitle 
         bind:title={appState.title}
-        {triggerSaveNeeded}
       />
 
       <CellList

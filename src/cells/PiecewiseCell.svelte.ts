@@ -1,6 +1,8 @@
 import { BaseCell, type DatabasePiecewiseCell } from "./BaseCell";
 
 export default class PiecewiseCell extends BaseCell {
+  readonly description = "Piecewise Expression Cell";
+
   parameterLatex: string = $state();
   expressionLatexs: string[] = $state();
   conditionLatexs: string[] = $state();

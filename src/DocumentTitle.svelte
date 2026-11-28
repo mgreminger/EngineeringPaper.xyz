@@ -1,17 +1,20 @@
 <script lang="ts">
-  import appState from "./stores.svelte";
+  import appState, { triggerSaveNeeded, storeUndoDiff } from "./stores.svelte";
 
   interface Props {
     title: string;
-    triggerSaveNeeded: () => void;
   }
 
   let {
     title = $bindable(),
-    triggerSaveNeeded
   }: Props = $props();
 
   let spellcheck = $state(false);
+
+  function handleFocusOut() {
+    spellcheck = false;
+    storeUndoDiff("Edit Sheet Title");
+  }
 </script>
 
 <style>
@@ -36,7 +39,7 @@
 
 <h1
   onfocus={() => {appState.activeCell = -1; spellcheck = true}}
-  onblur={() => spellcheck = false}
+  onfocusout={handleFocusOut}
   contenteditable="true"
   bind:textContent={title}
   oninput={() => triggerSaveNeeded()}

@@ -178,8 +178,7 @@ export async function addCell(type: CellTypes, index?: number) {
     index = appState.cells.length;
   }
 
-  let newCell: TableCell | MathCell | DocumentationCell | PiecewiseCell | SystemCell |
-               PlotCell | InsertCell | FluidCell | DataTableCell | PageBreakCell;
+  let newCell: Cell;
 
   if (type === "math") {
     newCell = new MathCell;
@@ -220,6 +219,10 @@ export async function addCell(type: CellTypes, index?: number) {
   appState.system_results.splice(index, 0, null);
 
   appState.activeCell = index;
+
+  if (type !== "insert") {
+    storeUndoDiff(`Insert ${newCell.description}`);
+  }
 }
 
 export function clearResults() {
@@ -497,6 +500,8 @@ export async function deleteCell(index: number) {
   let newResults: (Result | FiniteImagResult | MatrixResult | DataTableResult | RenderResult | PlotResult[])[];
   let newSystemResults: SystemResult[];
 
+  const cellDescription = appState.cells[index].description;
+
   newCells = [...appState.cells.slice(0,index), ...appState.cells.slice(index+1)];
   newResults = [...appState.results.slice(0,index), ...appState.results.slice(index+1)];
   newSystemResults = [...appState.system_results.slice(0,index), ...appState.system_results.slice(index+1)];
@@ -514,6 +519,7 @@ export async function deleteCell(index: number) {
   await tick();
 
   triggerSaveNeeded();
+  storeUndoDiff(`Delete ${cellDescription}`);
   mathCellChanged();
 }
 

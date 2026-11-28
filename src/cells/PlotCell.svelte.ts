@@ -5,6 +5,8 @@ import MathCell from "./MathCell.svelte";
 type Plotly = typeof import("plotly.js-basic-dist");
 
 export default class PlotCell extends BaseCell {
+  readonly description = "Plot Cell";
+
   static Plotly: Plotly;
   
   latexs: string[] = $state();

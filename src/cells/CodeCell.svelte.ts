@@ -48,6 +48,8 @@ export type CodeCellFunction = {
 }
 
 export default class CodeCell extends BaseCell {
+  readonly description = "Code Cell";
+
   //@ts-ignore
   static marked: typeof import('marked').marked;
 

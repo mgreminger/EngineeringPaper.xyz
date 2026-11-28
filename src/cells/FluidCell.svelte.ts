@@ -17,6 +17,8 @@ export type FluidFunction = {
 };
 
 export default class FluidCell extends BaseCell {
+  readonly description = "Fluid Property Cell";
+
   static FLUIDS: FluidConstants["FLUIDS"];
   static FLUID_PROPS_PARAMETERS: FluidConstants["FLUID_PROPS_PARAMETERS"];
   static FLUID_PROPS_PARAMETERS_ORDER: FluidConstants["FLUID_PROPS_PARAMETERS_ORDER"];

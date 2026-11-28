@@ -135,6 +135,8 @@ export type DatabasePageBreakCell = {
 };
 
 export abstract class BaseCell {
+  abstract readonly description: string;
+
   readonly type: CellTypes;
   id: number;
   static nextId = 0;

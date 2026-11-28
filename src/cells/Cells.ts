@@ -15,7 +15,7 @@ import PageBreakCell from "./PageBreakCell";
 
 export type Cell = MathCell | PlotCell | TableCell | DocumentationCell |
                    PiecewiseCell | SystemCell | InsertCell | DataTableCell |
-                   CodeCell | ImportCell | PageBreakCell;
+                   CodeCell | ImportCell | PageBreakCell | FluidCell;
 
 export async function cellFactory(databaseCell: DatabaseCell, config: Config): 
     Promise<MathCell | DocumentationCell | PlotCell | TableCell | 

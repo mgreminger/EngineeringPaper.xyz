@@ -3,6 +3,8 @@ import Quill, { Delta, type Op } from "quill";
 
 
 export default class DocumentationCell extends BaseCell {
+  readonly description = "Documentation Cell";
+
   ops: Op[] = $state();
 
   constructor (arg?: DatabaseDocumentationCell) {

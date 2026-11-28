@@ -2,6 +2,8 @@ import type { MathCellConfig } from "../sheet/Sheet";
 import { BaseCell, type DatabaseMathCell } from "./BaseCell";
 
 export default class MathCell extends BaseCell {
+  readonly description = "Math Cell";
+
   latex: string = $state();
   config: MathCellConfig | null = $state();
 

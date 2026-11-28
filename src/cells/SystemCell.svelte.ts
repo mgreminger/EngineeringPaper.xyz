@@ -17,6 +17,8 @@ type NumericalSystemDefinition = Omit<ExactSystemDefinition, "numericalSolve"> &
 };
 
 export default class SystemCell extends BaseCell {
+  readonly description = "System Solve Cell";
+
   parameterListLatex: string = $state();
   expressionLatexs: string[] = $state();
   selectedSolution: number = $state();

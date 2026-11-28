@@ -3,6 +3,8 @@ import { BaseCell, type DatabaseDataTableCell, type DatabaseTableCell } from "./
 import type { Statement } from "../parser/types";
 
 export default class TableCell extends BaseCell {
+  readonly description = "Selector Table Cell";
+
   rowLabels: string[] = $state();
   nextRowLabelId: number;
   parameterLatexs: string[] = $state();

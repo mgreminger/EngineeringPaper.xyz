@@ -39,6 +39,8 @@ export type GridInterpolationFunction = {
 };
 
 export default class DataTableCell extends BaseCell {
+  readonly description = "Data Table Cell";
+
   static XLSX: XLSX;
 
   static nextParameterId = 1;
