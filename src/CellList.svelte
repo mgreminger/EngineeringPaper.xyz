@@ -7,7 +7,7 @@
   import type { CodeCellFunction } from "./cells/CodeCell.svelte";
   import type { MathCellConfig } from "./sheet/Sheet";
   import DataTableCell, { type GridInterpolationFunction, type InterpolationFunction } from "./cells/DataTableCell.svelte";
-  import appState from "./stores.svelte";
+  import appState, { storeUndoDiff } from "./stores.svelte";
   import Cell from "./Cell.svelte";
   import ButtonBar from "./ButtonBar.svelte";
   import { mathCellChanged, triggerSaveNeeded } from "./stores.svelte";
@@ -175,6 +175,8 @@
     window.removeEventListener("mouseup", stopDrag);
     window.removeEventListener("touchend", stopDrag);
     window.removeEventListener("touchcancel", stopDrag);
+
+    storeUndoDiff('Drag Cell');
 
     dragging = false;
   }

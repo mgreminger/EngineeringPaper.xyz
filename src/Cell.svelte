@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy } from "svelte";
-  import appState from "./stores.svelte";
+  import appState, { storeUndoDiff } from "./stores.svelte";
   import { handleClickInCell, deleteCell, triggerSaveNeeded, mathCellChanged } from "./stores.svelte";
   import type { CellStatements, ModalInfo } from "./types";
   import type { MathCellConfig } from "./sheet/Sheet";
@@ -136,6 +136,7 @@
       }
 
       triggerSaveNeeded();
+      storeUndoDiff("Move Cell Up");
       mathCellChanged();
     }
   }
@@ -150,6 +151,7 @@
         appState.activeCell++;
       }
       triggerSaveNeeded();
+      storeUndoDiff("Move Cell Down");
       mathCellChanged();
     }
   }
