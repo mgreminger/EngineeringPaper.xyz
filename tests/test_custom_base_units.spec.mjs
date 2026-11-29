@@ -146,7 +146,7 @@ test('Test custom base units for plot cells', async () => {
   await expect(page.locator('text=tonne')).toBeAttached();
 
   // set sheet wide settings back to default
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
   await page.getByRole('button', { name: 'Restore Defaults' }).click();
   await page.getByRole('button', { name: 'Confirm' }).click();
 
@@ -305,7 +305,7 @@ test('Test user default config', async () => {
   expect(content).toBe('in');
 
   // change this sheet's config and then apply user default config
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
   await page.getByRole('tab', { name: 'Default Units' }).click();
   await page.getByRole('button', { name: 'mm-kg-sec'}).click();
   await page.getByRole('tab', { name: 'Set User Default'}).click();
@@ -320,7 +320,7 @@ test('Test user default config', async () => {
   expect(content).toBe('mm');
 
   // apply the user default config
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
   await page.getByRole('tab', { name: 'Set User Default'}).click();
   await expect(page.locator('text=The current sheet config differs from the user default config')).toBeAttached();
   await page.getByRole('button', { name: 'Apply the User Default Config to This Sheet'}).click();
@@ -335,7 +335,7 @@ test('Test user default config', async () => {
   expect(content).toBe('in');
 
   // switch back to the default config and save it as the user default config 
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
   await page.getByRole('tab', { name: 'Set User Default'}).click();
   await expect(page.locator('text=The current sheet config matches the user default config')).toBeAttached();
   await page.getByRole('button', { name: 'Restore Defaults'}).click();

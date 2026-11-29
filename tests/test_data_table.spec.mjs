@@ -2001,7 +2001,7 @@ test('Test sheet level number formatting', async () => {
   expect(content).toBe('9.425e+3');
 
   // reset to default settings and make sure rendering updates as well
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
   await page.getByRole('button', { name: 'Restore Defaults' }).click();
   await page.getByRole('button', { name: 'Confirm' }).click();
 

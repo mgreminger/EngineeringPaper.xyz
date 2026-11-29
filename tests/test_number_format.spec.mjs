@@ -31,7 +31,7 @@ test('Test round trip full precision', async () => {
   expect(content).toBe('3.141592653589793238462643383279502884197169399375105820974944592');
 
   // change to precision=62 to check rounding
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
   await page.getByLabel('Significant Figures').dblclick();
   await page.getByLabel('Significant Figures').fill('62');
   await page.getByRole('button', { name: 'Confirm' }).click();
@@ -334,7 +334,7 @@ test('Test restore defaults button', async () => {
   expect(content).toBe('\\pi');
 
   // reset all of the sheet number format settings to their default values
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
   await page.getByRole('button', { name: 'Restore Defaults' }).click();
   
   content = await page.getByLabel('Significant Figures').inputValue();
@@ -389,7 +389,7 @@ test('Test fixed notation', async () => {
   expect(content).toBe('-666666.667');
 
   // test 0 significant figures after decimal point
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
   await page.getByLabel('Significant Figures After Decimal Point').fill('0');
   await page.getByRole('button', { name: 'Confirm' }).click();
 
@@ -442,7 +442,7 @@ test('Test engineering notation', async () => {
 
 
   // test 1 significant figure
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
   await page.getByLabel('Significant Figures').fill('0');
   await page.getByRole('button', { name: 'Confirm' }).click();
 
@@ -503,7 +503,7 @@ test('Test number input validation', async () => {
   expect(content).toBe('0.666666666666667');
 
   // make sure dialog contains default values when blank and nearest boundary when numeric 
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
 
   content = await page.getByLabel('Significant Figures').inputValue();
   expect(content).toBe('15');
@@ -541,7 +541,7 @@ test('Test disabling symbolic number representations', async () => {
   expect(content).toBe(String.raw`\sin{\left(10 \right)}`);
 
   // turn off automatic simplification
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
   await page.locator('label').filter({ hasText: 'Preserve Symbolic Representation of Numbers' }).click();
   await page.getByRole('button', { name: 'Confirm' }).click();
   
@@ -604,7 +604,7 @@ test('Test intermediate results rendering edge cases', async () => {
   expect(content).toBe(String.raw`\left( 0\left\lbrack m\right\rbrack  \right)\cdot \left(\text{Dimension Error}\right) = `);
 
   // change default units and make sure numbers in intermediate results update to match
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
   await page.getByRole('tab', { name: 'Default Units' }).click();
   await page.getByRole('button', { name: 'mm-kg-sec' }).click();
   await page.getByRole('button', { name: 'Confirm' }).click();
@@ -653,7 +653,7 @@ test('Test intermediate results with symbolic values', async () => {
   expect(content).toBe(String.raw`\left( s \right)\cdot \left( 0.125 \right) = \frac{s}{8}`);
 
   // change to symbolic output to make sure it impacts numeric intermediate values
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
   await page.locator('label').filter({ hasText: 'Display Symbolic Results' }).click();
   await page.getByRole('button', { name: 'Confirm' }).click();
 
