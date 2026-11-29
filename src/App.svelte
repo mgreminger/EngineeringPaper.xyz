@@ -9,7 +9,8 @@
   import SystemCell from "./cells/SystemCell.svelte";
   import CodeCell from "./cells/CodeCell.svelte";
   import appState, { applySheetObject, debounceTime, redo, 
-                     resetSheetUndoHistory, undo, markSaved } from "./stores.svelte";
+                     resetSheetUndoHistory, undo, markSaved, 
+                     storeUndoDiff} from "./stores.svelte";
   import { deleteCell, addCell, incrementActiveCell, decrementActiveCell,
            resetSheet, getSheetJson, getSheetObject, clearResults,
            mathCellChanged, triggerSaveNeeded
@@ -2127,6 +2128,20 @@ Please include a link to this sheet in the email to assist in debugging the prob
 
   $effect(() => {
     document.title = `EngineeringPaper.xyz: ${appState.title}`;
+  });
+
+  $effect(() => {
+    if(!modalInfo.modalOpen) {
+      if (modalInfo.state === "sheetSettings") {
+        if (modalInfo.mathCell) {
+          storeUndoDiff("Edit Math Cell Number Format Settings");
+        } else if (modalInfo.dataTableCell) {
+          storeUndoDiff("Edit Column Number Format Settings");
+        } else {
+          storeUndoDiff("Edit Sheet Settings");
+        }
+      }
+    }
   });
 
 </script>
