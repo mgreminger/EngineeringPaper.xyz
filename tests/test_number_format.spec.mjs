@@ -22,7 +22,7 @@ test('Test round trip full precision', async () => {
   expect(content).toBe('3.14159265358979');
 
   // change to max precision (64 significant figures)
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
   await page.getByLabel('Significant Figures').dblclick();
   await page.getByLabel('Significant Figures').fill('64');
   await page.getByRole('button', { name: 'Confirm' }).click();
@@ -77,7 +77,7 @@ test('Test symbolic format', async () => {
   expect(parseLatexFloat(content)).toBeCloseTo(sqrt(3), precision);
 
   // switch to symbolic formatting
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
   await page.locator('label').filter({ hasText: 'Display Symbolic Results' }).click();
   await page.getByRole('button', { name: 'Confirm' }).click();
 
@@ -109,7 +109,7 @@ test('Test disabling automatic expressions simplification', async () => {
   expect(content).toBe('0');
 
   // turn off automatic simplification
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
   await page.locator('label').filter({ hasText: 'Automatically Simplify Symbolic Expressions' }).click();
   await page.getByRole('button', { name: 'Confirm' }).click();
 
@@ -147,7 +147,7 @@ test('Test auto exponent', async () => {
   expect(content).toBe(String.raw`-6.66666666666667\times 10^{5}`);
 
   // update auto exponent settings
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
   await page.getByRole('button', { name: 'Decrement number' }).first().click(); // decrease precision
   await page.getByRole('button', { name: 'Decrement number' }).nth(1).click(); // decrease lower exp threshold
   await page.getByRole('button', { name: 'Increment number' }).nth(2).click(); // increse upper exp threshold
@@ -181,7 +181,7 @@ test('Test scientific notation', async () => {
   await page.waitForSelector('text=Updating...', {state: 'detached'});
 
   // set scientific notation with 5 significant figures
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
   await page.locator('label').filter({ hasText: 'Scientific' }).locator('span').first().click();
   await page.getByLabel('Significant Figures').dblclick();
   await page.getByLabel('Significant Figures').fill('5');
@@ -238,7 +238,7 @@ test('Test cell level number format and format save and restore', async () => {
   expect(content).toBe('0.66667');
 
   // change the sheet wide settings
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
   await page.locator('label').filter({ hasText: 'Fixed' }).locator('span').first().click();
   await page.getByLabel('Significant Figures After Decimal Point').dblclick();
   await page.getByLabel('Significant Figures After Decimal Point').fill('3');
@@ -298,7 +298,7 @@ test('Test cell level number format and format save and restore', async () => {
   expect(content).toBe('0.667');
 
   // set sheet wide settings to default
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
   await page.getByRole('button', { name: 'Restore Defaults' }).click();
   await page.getByRole('button', { name: 'Confirm' }).click();
 
@@ -319,7 +319,7 @@ test('Test restore defaults button', async () => {
   await page.locator('math-field.editable').type('pi=');
 
   // change all of the number format settings
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
   await page.getByRole('button', { name: 'Decrement number' }).first().click();
   await page.getByRole('button', { name: 'Decrement number' }).first().click();
   await page.getByRole('button', { name: 'Increment number' }).nth(2).click();
@@ -370,7 +370,7 @@ test('Test fixed notation', async () => {
   await page.waitForSelector('text=Updating...', {state: 'detached'});
 
   // set fixed notation with 3 significant figures after decimal point
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
   await page.locator('label').filter({ hasText: 'Fixed' }).locator('span').first().click();
   await page.getByLabel('Significant Figures After Decimal Point').dblclick();
   await page.getByLabel('Significant Figures After Decimal Point').fill('3');
@@ -422,7 +422,7 @@ test('Test engineering notation', async () => {
   await page.waitForSelector('text=Updating...', {state: 'detached'});
 
   // set fixed notation with 3 significant figures after decimal point
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
   await page.locator('label').filter({ hasText: 'Engineering' }).locator('span').first().click();
   await page.getByLabel('Significant Figures').dblclick();
   await page.getByLabel('Significant Figures').fill('4');
@@ -478,7 +478,7 @@ test('Test number input validation', async () => {
   expect(content).toBe('0.666666666666667');
 
   // enter invalid values for number inputs and check error message
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
 
   await page.getByLabel('Significant Figures').click();
   await page.getByLabel('Significant Figures').press('Backspace');
@@ -528,7 +528,7 @@ test('Test number input validation', async () => {
 
 test('Test disabling symbolic number representations', async () => {
   // display symbolic results
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
   await page.locator('label').filter({ hasText: 'Display Symbolic Results' }).click();
   await page.getByRole('button', { name: 'Confirm' }).click();
 
@@ -557,7 +557,7 @@ test('Test default automatic fraction conversion setting', async () => {
   await page.setLatex(0, String.raw`.125=`);
 
   // turn on symbolic results 
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
   await page.locator('label').filter({ hasText: 'Display Symbolic Results' }).click();
   await page.getByRole('button', { name: 'Confirm' }).click();
 
@@ -584,7 +584,7 @@ test('Test intermediate results rendering edge cases', async () => {
   await page.setLatex(4, String.raw`a\cdot z=`);
 
   // turn on symbolic results 
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
   await page.locator('label').filter({ hasText: 'Show Intermediate Results' }).click();
   await page.getByRole('button', { name: 'Confirm' }).click();
 
@@ -634,7 +634,7 @@ test('Test intermediate results with symbolic values', async () => {
   await page.setLatex(2, String.raw`y=\frac18`);
 
   // turn on symbolic results 
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
   await page.locator('label').filter({ hasText: 'Show Intermediate Results' }).click();
   await page.getByRole('button', { name: 'Confirm' }).click();
 
@@ -668,7 +668,7 @@ test('Test intermediate results with only symbolic values', async () => {
   await page.setLatex(1, String.raw`\alpha_1\cdot a=`);
 
   // turn on intermediate results 
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
   await page.locator('label').filter({ hasText: 'Show Intermediate Results' }).click();
   await page.getByRole('button', { name: 'Confirm' }).click();
 

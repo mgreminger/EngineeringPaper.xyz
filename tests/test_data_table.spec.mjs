@@ -1982,7 +1982,7 @@ test('Test sheet level number formatting', async () => {
   expect(content).toBe('9424.77796076938');
 
   // change sheet level setting number settings and make sure data table rendering updates
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
 
   await page.getByLabel('Significant Figures').dblclick();
   await page.getByLabel('Significant Figures').fill('4');

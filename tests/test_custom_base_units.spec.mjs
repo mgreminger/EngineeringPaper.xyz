@@ -23,7 +23,7 @@ test('Test custom base units for math cells', async () => {
   await page.locator('#add-math-cell').click();
   await page.setLatex(3, String.raw`1\left\lbrack kg\cdot m\right\rbrack=\left\lbrack mg\cdot Mm\right\rbrack`);
 
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
   await page.getByRole('tab', { name: 'Default Units' }).click();
   await page.getByText('Mass').click();
   await page.getByRole('option', { name: 'g', exact: true }).click();
@@ -98,7 +98,7 @@ test('Test custom base units for math cells', async () => {
   await expect(page.getByText('Sheet Settings (Modified')).toBeAttached();
 
   // set sheet wide settings to default
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
   await page.getByRole('button', { name: 'Restore Defaults' }).click();
   await page.getByRole('button', { name: 'Confirm' }).click();
 
@@ -135,7 +135,7 @@ test('Test custom base units for plot cells', async () => {
   await page.locator('#add-math-cell').click();
   await page.setLatex(1, String.raw`y\left(0\left\lbrack kg\right\rbrack\le x\le1000\left\lbrack kg\right\rbrack\right)=`);
 
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
   await page.getByRole('tab', { name: 'Default Units' }).click();
   await page.getByText('Mass').click();
   await page.getByRole('option', { name: 'tonne', exact: true }).click();
@@ -161,7 +161,7 @@ test('Test custom base units for scatter plot', async () => {
   await page.locator('#add-plot-cell').click();
   await page.locator('#cell-1 >> math-field.editable').type("x,y=");
 
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
   await page.getByRole('tab', { name: 'Default Units' }).click();
   await page.getByText('Mass').click();
   await page.getByRole('option', { name: 'tonne', exact: true }).click();
@@ -190,7 +190,7 @@ test('Test custom base units with code generation', async () => {
   await page.locator('#add-math-cell').click()
   await page.setLatex(1, String.raw`y\left(x=10\left\lbrack m\right\rbrack\right)=`);
 
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
   await page.getByRole('tab', { name: 'Default Units' }).click();
   await page.getByText('Length').click();
   await page.getByRole('option', { name: 'km', exact: true }).click();
@@ -231,7 +231,7 @@ test('Test cell units supersede with code generation', async () => {
   await page.locator('#add-math-cell').click()
   await page.setLatex(1, String.raw`y\left(x=1000\left\lbrack m\right\rbrack\right)=\left\lbrack mm\right\rbrack`);
 
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
   await page.getByRole('tab', { name: 'Default Units' }).click();
   await page.getByText('Length').click();
   await page.getByRole('option', { name: 'km', exact: true }).click();
@@ -276,7 +276,7 @@ test('Test user default config', async () => {
   content = await page.textContent('#result-units-0');
   expect(content).toBe('m');
 
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
   await page.getByRole('tab', { name: 'Default Units' }).click();
   await page.getByRole('button', { name: 'inch-lbm-sec'}).click();
   await page.getByRole('tab', { name: 'Set User Default'}).click();
