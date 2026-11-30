@@ -413,9 +413,9 @@
 
         const currentParse = (async () => {
           const result = await appState.parserWrapper.parseLatex(currentLatex, id, currentType, currentDataTableInfo);
+          parsingState.parsePending = false;
 
           if (!cancelled) {
-            parsingState.parsePending = false;
             pendingNewLatex = result.pendingNewLatex;
             newLatex = result.newLatex;
             parsingState.parsingError = result.parsingError;

@@ -2071,6 +2071,7 @@ test('Test column level number formatting', async () => {
   await page.locator('#new-sheet').click();
 
   // go back to page that was just saved
+  await new Promise((resolve, _reject) => setTimeout(resolve, 500));
   await page.evaluate(() => window.history.back());
   await page.locator('h3 >> text=Retrieving Sheet').waitFor({state: 'detached', timeout: 5000});
 

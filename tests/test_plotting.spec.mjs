@@ -261,15 +261,19 @@ test('Test error message when trying to plot more than 4 different y-axis units'
   await page.setLatex(0, String.raw`y0=x`);
 
   await page.keyboard.press('Enter');
+  await expect(page.locator('#cell-1 >> math-field.editable')).toBeVisible();
   await page.setLatex(1, String.raw`y1=x^{2}`);
 
   await page.keyboard.press('Enter');
+  await expect(page.locator('#cell-2 >> math-field.editable')).toBeVisible();
   await page.setLatex(2, String.raw`y2=x^{3}`);
 
   await page.keyboard.press('Enter');
+  await expect(page.locator('#cell-3 >> math-field.editable')).toBeVisible();
   await page.setLatex(3, String.raw`y3=x^{4}`);
 
   await page.keyboard.press('Enter');
+  await expect(page.locator('#cell-4 >> math-field.editable')).toBeVisible();
   await page.setLatex(4, String.raw`y4=x^{5}`);
 
   await page.locator('#add-plot-cell').click();

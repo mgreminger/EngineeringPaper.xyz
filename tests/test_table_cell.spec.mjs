@@ -204,6 +204,7 @@ test('Test table cell functionality', async ({ browserName }) => {
 
   await page.locator('#grid-cell-2-0-0 math-field.editable').type('1000');
   await page.keyboard.press('Enter');
+  await page.waitForSelector('.status-footer', { state: 'detached' });
   await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
   await page.keyboard.type('mu');
@@ -259,6 +260,7 @@ test('Test table cell functionality', async ({ browserName }) => {
 
   // add a third row using Enter key
   await page.locator('#grid-cell-2-1-0 math-field.editable').press('Enter');
+  await page.waitForSelector('.status-footer', { state: 'detached' });
 
   await page.keyboard.press('Tab');
   await page.keyboard.type('1');
