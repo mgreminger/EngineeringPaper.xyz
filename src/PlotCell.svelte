@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import appState from "./stores.svelte";
+  import appState, { storeUndoDiff } from "./stores.svelte";
   import { mathCellChanged, triggerSaveNeeded } from "./stores.svelte";
   import { type Result, type FiniteImagResult, type MatrixResult, type DataTableResult, isPlotResult } from "./resultTypes";
   import PlotCell from "./cells/PlotCell.svelte";
@@ -176,6 +176,7 @@
                      ...parsingStates.slice(rowIndex+1)];
 
     triggerSaveNeeded();
+    storeUndoDiff("Delete Plot Expression")
     mathCellChanged();
   }
 
@@ -556,6 +557,7 @@
     }
     triggerSaveNeeded();
     mathCellChanged();
+    storeUndoDiff("Change Plot Log Scale");
   }
 
   function handleAspectRatioChange() {
@@ -565,6 +567,7 @@
       mathCellChanged();
     }
     triggerSaveNeeded();
+    storeUndoDiff("Change Plot Aspect Ratio");
   }
 
   $effect(() => {
@@ -713,6 +716,7 @@
             bind:parsingState={parsingStates[i]}
             bind:latex={plotCell.latexs[i]}
             bind:this={mathFields[i]}
+            commit={() => storeUndoDiff("Edit Plot Expression")}
           />
           {#if parsingStates[i].parsingError}
             {#if !parsingStates[i].parsePending}
