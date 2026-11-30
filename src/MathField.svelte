@@ -63,8 +63,9 @@
   let lastKnownLatex = "";
   let isDirty = false;
   let pendingNewLatex = false;
-  let newLatex:string;
-  let parsingPromise: Promise<ParsingResult>;
+  let newLatex: string;
+  let parsingPromise: Promise<ParsingResult | void> = Promise.resolve();
+  let enterPending = false;
 
   async function setPendingLatex(immediate = false): Promise<void> {
     await parsingPromise;
@@ -75,12 +76,15 @@
       latex = newLatex;
 
       await tick();
+      pendingNewLatex = false;
 
       if (immediate) {
-        if (startingPosition > mathLiveField.lastOffset) {
-          startingPosition = mathLiveField.lastOffset;
+        if (mathLiveField.hasFocus()) {
+          if (startingPosition > mathLiveField.lastOffset) {
+            startingPosition = mathLiveField.lastOffset;
+          }
+          mathLiveField.position = startingPosition;
         }
-        mathLiveField.position = startingPosition;
         await parsingPromise;
         pendingNewLatex = false; // needed to prevent the unlikely scenario where an immediateUpdate leads to an infinite loop
       }
@@ -104,13 +108,14 @@
 
   function handleMathFieldUpdate(e?: Event) {
     isDirty = true;
+    pendingNewLatex = false;
     lastKnownLatex = mathLiveField.value;
     latex = mathLiveField.value;
   } 
 
   let isDeadKeyActive = false;
 
-  function handleKeyDown(e: KeyboardEvent) {
+  async function handleKeyDown(e: KeyboardEvent) {
     if (isDeadKeyActive && e.key === '^') {
       e.stopImmediatePropagation();
       isDeadKeyActive = false;
@@ -145,16 +150,30 @@
         mathLiveField.executeCommand(['insert', '|']);
         break;
       case 'Enter':
-        if (!mathLiveField.shadowRoot.querySelector(".ui-menu-container")) {
+        if (!mathLiveField.shadowRoot?.querySelector(".ui-menu-container")) {
           e.preventDefault();
-          if (pendingNewLatex && !e.shiftKey && !e[appState.modifierKey]) {
-              setPendingLatex();
-          } else if(e.shiftKey) {
-            shiftEnter?.();
-          } else if(e[appState.modifierKey]) {
-            modifierEnter?.();
-          } else {
-            enter?.();
+          if (enterPending) break;
+          enterPending = true;
+          try {
+            await tick();
+            let lastPromise: Promise<ParsingResult | void> | undefined;
+            while (parsingState.parsePending && parsingPromise !== lastPromise) {
+              lastPromise = parsingPromise;
+              await parsingPromise;
+            }
+            if (!mathLiveField?.hasFocus()) break;
+
+            if (pendingNewLatex && !e.shiftKey && !e[appState.modifierKey]) {
+              await setPendingLatex();
+            } else if(e.shiftKey) {
+              shiftEnter?.();
+            } else if(e[appState.modifierKey]) {
+              modifierEnter?.();
+            } else {
+              enter?.();
+            }
+          } finally {
+            enterPending = false;
           }
         }
         break;
@@ -208,11 +227,26 @@
         appState.resultsInvalid = true;
       }
 
-      await setPendingLatex();
+      const parseWasPending = parsingState.parsePending;
+
+      if (!parseWasPending && pendingNewLatex && mathLiveField) {
+        isDirty = true;
+        latex = newLatex;
+      }
 
       if (isDirty && mathLiveField?.isConnected) {
         isDirty = false;
         commit?.();
+      }
+
+      if (parseWasPending) {
+        await setPendingLatex();
+        if (parsingState.parsingError) {
+          appState.resultsInvalid = true;
+        }
+      } else if (pendingNewLatex) {
+        await tick();
+        pendingNewLatex = false;
       }
     }
   }
@@ -373,21 +407,29 @@
 
     // Use untrack to prevent tracking state reads occurring inside the parser or stores
     untrack(() => {
+      parsingState.parsePending = true;
       (async () => {
         triggerSaveNeeded(true);
 
-        parsingState.parsePending = true;
-        parsingPromise = appState.parserWrapper.parseLatex(currentLatex, id, currentType, currentDataTableInfo);
-        const result = await parsingPromise;
-        parsingState.parsePending = false;
+        const currentParse = (async () => {
+          const result = await appState.parserWrapper.parseLatex(currentLatex, id, currentType, currentDataTableInfo);
+
+          if (!cancelled) {
+            parsingState.parsePending = false;
+            pendingNewLatex = result.pendingNewLatex;
+            newLatex = result.newLatex;
+            parsingState.parsingError = result.parsingError;
+            parsingState.parsingErrorMessage = result.parsingErrorMessage;
+            parsingState.statement = result.statement;
+          }
+
+          return result;
+        })();
+
+        parsingPromise = currentParse;
+        const result = await currentParse;
 
         if (!cancelled) {
-          pendingNewLatex = result.pendingNewLatex;
-          newLatex = result.newLatex;
-          parsingState.parsingError = result.parsingError;
-          parsingState.parsingErrorMessage = result.parsingErrorMessage;
-          parsingState.statement = result.statement;
-
           if (result.immediateUpdate && mathLiveField) {
             await setPendingLatex(true);
           }
