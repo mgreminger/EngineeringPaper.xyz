@@ -7,6 +7,9 @@
   MathfieldElement.soundsDirectory = `${window.location.protocol}//${window.location.host}/mathlive/sounds`;
   MathfieldElement.computeEngine = null;
   MathfieldElement.plonkSound = null;
+
+  let nextParseToken = 0;
+  const latestParseToken = new WeakMap<object, number>();
 </script>
 
 <script lang="ts">
@@ -391,6 +394,12 @@
 
   $effect(() => {
     if (!editable) {
+      untrack(() => {
+        if (parsingState?.parsePending) {
+          latestParseToken.set(parsingState, ++nextParseToken);
+          parsingState.parsePending = false;
+        }
+      });
       return;
     }
 
@@ -400,30 +409,50 @@
     const currentDataTableInfo = $state.snapshot(dataTableInfo);
     let cancelled = false;
 
-    if(currentLatex === null || currentLatex === undefined) {
+    if (currentLatex === null || currentLatex === undefined) {
       console.warn('Attempt to parse null or undefined latex value');
+      untrack(() => {
+        if (parsingState?.parsePending) {
+          latestParseToken.set(parsingState, ++nextParseToken);
+          parsingState.parsePending = false;
+        }
+      });
       return;
     }
 
     // Use untrack to prevent tracking state reads occurring inside the parser or stores
     untrack(() => {
-      parsingState.parsePending = true;
+      const currentParsingState = parsingState;
+      const token = ++nextParseToken;
+      latestParseToken.set(currentParsingState, token);
+      currentParsingState.parsePending = true;
+
       (async () => {
         triggerSaveNeeded(true);
 
         const currentParse = (async () => {
-          const result = await appState.parserWrapper.parseLatex(currentLatex, id, currentType, currentDataTableInfo);
-          parsingState.parsePending = false;
+          try {
+            const result = await appState.parserWrapper.parseLatex(
+              currentLatex,
+              id,
+              currentType,
+              currentDataTableInfo
+            );
 
-          if (!cancelled) {
-            pendingNewLatex = result.pendingNewLatex;
-            newLatex = result.newLatex;
-            parsingState.parsingError = result.parsingError;
-            parsingState.parsingErrorMessage = result.parsingErrorMessage;
-            parsingState.statement = result.statement;
+            if (!cancelled) {
+              pendingNewLatex = result.pendingNewLatex;
+              newLatex = result.newLatex;
+              currentParsingState.parsingError = result.parsingError;
+              currentParsingState.parsingErrorMessage = result.parsingErrorMessage;
+              currentParsingState.statement = result.statement;
+            }
+
+            return result;
+          } finally {
+            if (latestParseToken.get(currentParsingState) === token) {
+              currentParsingState.parsePending = false;
+            }
           }
-
-          return result;
         })();
 
         parsingPromise = currentParse;
