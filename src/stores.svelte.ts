@@ -297,7 +297,7 @@ export async function resetSheet() {
 
 let applyingSheetObject = false;
 
-export async function applySheetObject(sheet: Sheet) {
+export async function applySheetObject(sheet: Sheet, fromUndoRedo = false) {
   if (applyingSheetObject) {
     console.warn('Already applying sheet object cannot apply another sheet object');
     return;
@@ -313,7 +313,7 @@ export async function applySheetObject(sheet: Sheet) {
   appState.config = normalizeConfig(sheet.config);
 
   try {
-    appState.cells = await Promise.all(sheet.cells.map((value) => cellFactory(value, appState.config)));
+    appState.cells = await Promise.all(sheet.cells.map((value) => cellFactory(value, appState.config, fromUndoRedo)));
   } finally {
     applyingSheetObject = false;
   }
@@ -430,7 +430,7 @@ export async function undo() {
     diffEngine.unpatch(currentState, undoEntry.delta);
     
     lastSnapshot = currentState;
-    await applySheetObject(currentState);
+    await applySheetObject(currentState, true);
     await tick();
 
     console.log(`appState.past.length=${past.length}`);
@@ -463,7 +463,7 @@ export async function redo() {
     diffEngine.patch(currentState, redoEntry.delta);
     
     lastSnapshot = currentState;
-    await applySheetObject(currentState);
+    await applySheetObject(currentState, true);
     await tick();
 
     console.log(`appState.past.length=${past.length}`);

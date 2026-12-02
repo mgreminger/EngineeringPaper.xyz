@@ -162,8 +162,12 @@
   }
 
   async function addMathField() {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
     plotCell.addRow();
     parsingStates = [...parsingStates, getInitialParsingState()];
+    storeUndoDiff('Add Plot Expression');
     await tick();
     if (mathFields[plotCell.latexs.length-1]) {
       mathFields[plotCell.latexs.length-1].focus();

@@ -14,7 +14,7 @@ export default class PlotCell extends BaseCell {
   logY: boolean = $state();
   squareAspectRatio: boolean = $state();
 
-  constructor (arg?: DatabasePlotCell | MathCell) {
+  constructor (arg?: DatabasePlotCell | MathCell, fromUndoRedo?: boolean) {
     super("plot", arg?.id);
     if (arg === undefined) {
       this.latexs = ["", ];
@@ -35,7 +35,7 @@ export default class PlotCell extends BaseCell {
 
       // In older versions, database will have included an empty math field at end of list
       // Remove it if it exists, don't remove if it is the first entry
-      if (this.latexs.length > 1 && this.latexs.slice(-1)[0] === "" ) {
+      if (!fromUndoRedo && this.latexs.length > 1 && this.latexs.slice(-1)[0] === "" ) {
         this.latexs = this.latexs.slice(0,-1);
       }
     }
@@ -55,7 +55,7 @@ export default class PlotCell extends BaseCell {
     return {
       type: "plot",
       id: this.id,
-      latexs: this.latexs,
+      latexs: $state.snapshot(this.latexs),
       logX: this.logX,
       logY: this.logY,
       squareAspectRatio: this.squareAspectRatio

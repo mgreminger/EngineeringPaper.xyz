@@ -17,7 +17,7 @@ export type Cell = MathCell | PlotCell | TableCell | DocumentationCell |
                    PiecewiseCell | SystemCell | InsertCell | DataTableCell |
                    CodeCell | ImportCell | PageBreakCell | FluidCell;
 
-export async function cellFactory(databaseCell: DatabaseCell, config: Config): 
+export async function cellFactory(databaseCell: DatabaseCell, config: Config, fromUndoRedo = false): 
     Promise<MathCell | DocumentationCell | PlotCell | TableCell | 
             PiecewiseCell | SystemCell | FluidCell | DataTableCell |
             CodeCell | ImportCell | PageBreakCell> {
@@ -28,7 +28,7 @@ export async function cellFactory(databaseCell: DatabaseCell, config: Config):
       return new DocumentationCell(databaseCell);
     case "plot":
       await PlotCell.init();
-      return new PlotCell(databaseCell);
+      return new PlotCell(databaseCell, fromUndoRedo);
     case "table":
       return new TableCell(databaseCell);
     case "dataTable":
