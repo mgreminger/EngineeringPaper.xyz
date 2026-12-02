@@ -77,6 +77,7 @@
       let startingPosition = mathLiveField.position;
       isDirty = true;
       latex = newLatex;
+      lastKnownLatex = latex;
 
       await tick();
       pendingNewLatex = false;
@@ -112,8 +113,8 @@
   function handleMathFieldUpdate(e?: Event) {
     isDirty = true;
     pendingNewLatex = false;
-    lastKnownLatex = mathLiveField.value;
     latex = mathLiveField.value;
+    lastKnownLatex = latex;
   } 
 
   let isDeadKeyActive = false;
@@ -235,6 +236,7 @@
       if (!parseWasPending && pendingNewLatex && mathLiveField) {
         isDirty = true;
         latex = newLatex;
+        lastKnownLatex = latex;
       }
 
       if (isDirty && mathLiveField?.isConnected) {
@@ -381,28 +383,17 @@
 
   $effect(() => {
     if (mathLiveField && latex !== lastKnownLatex) {
-      if (!pendingNewLatex) {
-        isDirty = false;
-        if (editable) {
-          mathLiveField.resetUndo();
-        }
+      isDirty = false;
+      if (editable) {
+        mathLiveField.resetUndo();
       }
+      pendingNewLatex = false;
       mathLiveField.value = latex;
       lastKnownLatex = latex;
     }
   });
 
   $effect(() => {
-    if (!editable) {
-      untrack(() => {
-        if (parsingState?.parsePending) {
-          latestParseToken.set(parsingState, ++nextParseToken);
-          parsingState.parsePending = false;
-        }
-      });
-      return;
-    }
-
     // These are the ONLY reactive dependencies we want to track
     const currentLatex = latex;
     const currentType = type;
