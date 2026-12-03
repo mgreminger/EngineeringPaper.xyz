@@ -391,13 +391,11 @@
   }
 
   $effect(() => {
-    if (mathLiveField && latex !== lastKnownLatex) {
+    if (editable && mathLiveField && latex !== lastKnownLatex) {
       if (latex !== newLatex) {
         isDirty = false;
-      }
-      if (editable) {
-        mathLiveField.resetUndo();
-      }
+      }  
+      mathLiveField.resetUndo();
       pendingNewLatex = false;
       mathLiveField.value = latex;
       lastKnownLatex = latex;
@@ -405,70 +403,73 @@
   });
 
   $effect(() => {
-    // These are the ONLY reactive dependencies we want to track
-    const currentLatex = latex;
-    const currentType = type;
-    const currentDataTableInfo = $state.snapshot(dataTableInfo);
     let cancelled = false;
 
-    if (currentLatex === null || currentLatex === undefined) {
-      console.warn('Attempt to parse null or undefined latex value');
+    if (editable) {
+      // These are the ONLY reactive dependencies we want to track
+      const currentLatex = latex;
+      const currentType = type;
+      const currentDataTableInfo = $state.snapshot(dataTableInfo);
+
+      if (currentLatex === null || currentLatex === undefined) {
+        console.warn('Attempt to parse null or undefined latex value');
+        untrack(() => {
+          if (parsingState?.parsePending) {
+            latestParseToken.set(parsingState, ++nextParseToken);
+            parsingState.parsePending = false;
+          }
+        });
+        return;
+      }
+
+      // Use untrack to prevent tracking state reads occurring inside the parser or stores
       untrack(() => {
-        if (parsingState?.parsePending) {
-          latestParseToken.set(parsingState, ++nextParseToken);
-          parsingState.parsePending = false;
-        }
-      });
-      return;
-    }
+        const currentParsingState = parsingState;
+        const token = ++nextParseToken;
+        latestParseToken.set(currentParsingState, token);
+        currentParsingState.parsePending = true;
 
-    // Use untrack to prevent tracking state reads occurring inside the parser or stores
-    untrack(() => {
-      const currentParsingState = parsingState;
-      const token = ++nextParseToken;
-      latestParseToken.set(currentParsingState, token);
-      currentParsingState.parsePending = true;
+        (async () => {
+          triggerSaveNeeded(true);
 
-      (async () => {
-        triggerSaveNeeded(true);
+          const currentParse = (async () => {
+            try {
+              const result = await appState.parserWrapper.parseLatex(
+                currentLatex,
+                id,
+                currentType,
+                currentDataTableInfo
+              );
 
-        const currentParse = (async () => {
-          try {
-            const result = await appState.parserWrapper.parseLatex(
-              currentLatex,
-              id,
-              currentType,
-              currentDataTableInfo
-            );
+              if (!cancelled) {
+                pendingNewLatex = result.pendingNewLatex;
+                newLatex = result.newLatex;
+                currentParsingState.parsingError = result.parsingError;
+                currentParsingState.parsingErrorMessage = result.parsingErrorMessage;
+                currentParsingState.statement = result.statement;
+              }
 
-            if (!cancelled) {
-              pendingNewLatex = result.pendingNewLatex;
-              newLatex = result.newLatex;
-              currentParsingState.parsingError = result.parsingError;
-              currentParsingState.parsingErrorMessage = result.parsingErrorMessage;
-              currentParsingState.statement = result.statement;
+              return result;
+            } finally {
+              if (latestParseToken.get(currentParsingState) === token) {
+                currentParsingState.parsePending = false;
+              }
             }
+          })();
 
-            return result;
-          } finally {
-            if (latestParseToken.get(currentParsingState) === token) {
-              currentParsingState.parsePending = false;
+          parsingPromise = currentParse;
+          const result = await currentParse;
+
+          if (!cancelled) {
+            if (result.immediateUpdate && mathLiveField) {
+              await setPendingLatex(true);
             }
+            update?.();
+            mathCellChanged();
           }
         })();
-
-        parsingPromise = currentParse;
-        const result = await currentParse;
-
-        if (!cancelled) {
-          if (result.immediateUpdate && mathLiveField) {
-            await setPendingLatex(true);
-          }
-          update?.();
-          mathCellChanged();
-        }
-      })();
-    });
+      }); 
+    }
 
     // Runs before the effect re-runs or when the component unmounts
     return () => {
