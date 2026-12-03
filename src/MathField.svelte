@@ -158,6 +158,7 @@
           if (enterPending) break;
           enterPending = true;
           try {
+            await tick();
             let lastPromise: Promise<ParsingResult | void> | undefined;
             while (parsingState.parsePending && parsingPromise !== lastPromise) {
               lastPromise = parsingPromise;
