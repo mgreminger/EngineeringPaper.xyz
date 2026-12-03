@@ -391,7 +391,9 @@
   }
 
   $effect(() => {
-    if (editable && mathLiveField && latex !== lastKnownLatex) {
+    if (!editable) {
+      mathLiveField.value = latex;
+    } else if (mathLiveField && latex !== lastKnownLatex) {
       if (latex !== newLatex) {
         isDirty = false;
       }  
