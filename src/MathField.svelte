@@ -77,10 +77,9 @@
       let startingPosition = mathLiveField.position;
       isDirty = true;
       latex = newLatex;
-      lastKnownLatex = latex;
+      pendingNewLatex = false;
 
       await tick();
-      pendingNewLatex = false;
 
       if (immediate) {
         if (mathLiveField.hasFocus()) {
@@ -159,21 +158,30 @@
           if (enterPending) break;
           enterPending = true;
           try {
-            await tick();
             let lastPromise: Promise<ParsingResult | void> | undefined;
             while (parsingState.parsePending && parsingPromise !== lastPromise) {
               lastPromise = parsingPromise;
               await parsingPromise;
             }
-            if (!mathLiveField?.hasFocus()) break;
-
+            if (!mathLiveField?.hasFocus()) {
+              break;
+            }
             if (pendingNewLatex && !e.shiftKey && !e[appState.modifierKey]) {
               await setPendingLatex();
             } else if(e.shiftKey) {
+              if (document.activeElement instanceof HTMLElement) {
+                document.activeElement.blur();
+              }
               shiftEnter?.();
             } else if(e[appState.modifierKey]) {
+              if (document.activeElement instanceof HTMLElement) {
+                document.activeElement.blur();
+              }
               modifierEnter?.();
             } else {
+              if (document.activeElement instanceof HTMLElement) {
+                document.activeElement.blur();
+              }
               enter?.();
             }
           } finally {
@@ -236,7 +244,7 @@
       if (!parseWasPending && pendingNewLatex && mathLiveField) {
         isDirty = true;
         latex = newLatex;
-        lastKnownLatex = latex;
+        pendingNewLatex = false;
       }
 
       if (isDirty && mathLiveField?.isConnected) {
@@ -383,7 +391,9 @@
 
   $effect(() => {
     if (mathLiveField && latex !== lastKnownLatex) {
-      isDirty = false;
+      if (latex !== newLatex) {
+        isDirty = false;
+      }
       if (editable) {
         mathLiveField.resetUndo();
       }

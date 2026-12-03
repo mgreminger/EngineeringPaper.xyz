@@ -174,10 +174,6 @@ appState.parserWrapper = new LatexParserWrapper(setParsePending);
 export default appState;
 
 export async function addCell(type: CellTypes, index?: number) {
-  if (document.activeElement instanceof HTMLElement) {
-    document.activeElement.blur();
-  }
-
   if (index === undefined){
     index = appState.cells.length;
   }

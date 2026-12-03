@@ -162,9 +162,6 @@
   }
 
   async function addMathField() {
-    if (document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
-    }
     plotCell.addRow();
     parsingStates = [...parsingStates, getInitialParsingState()];
     storeUndoDiff('Add Plot Expression');
