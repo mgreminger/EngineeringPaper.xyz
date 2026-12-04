@@ -1,61 +1,103 @@
 <script module lang="ts">
   import { MathfieldElement } from "mathlive";
+  import appState from "./stores.svelte";
+  import { mathCellChanged, triggerSaveNeeded } from "./stores.svelte";
 
   MathfieldElement.fontsDirectory = `${window.location.protocol}//${window.location.host}/mathlive/fonts`;
   MathfieldElement.soundsDirectory = `${window.location.protocol}//${window.location.host}/mathlive/sounds`;
   MathfieldElement.computeEngine = null;
   MathfieldElement.plonkSound = null;
+
+  let nextParseToken = 0;
+  const latestParseToken = new WeakMap<object, number>();
 </script>
 
 <script lang="ts">
-  import { onMount } from "svelte";
-  import appState from "./stores.svelte";
-  import type { MathField } from "./cells/MathField.svelte";
-
   import { INLINE_SHORTCUTS, MAX_MATRIX_COLS } from "./constants";
   import { inMatrix } from "./utility";
+  import type { DataTableInfo, MathFieldTypes } from "./parser/types";
+  import type { ParsingResult } from "./parser/LatexToSympy";
+  import { getInitialParsingState, type ParsingState } from "./parser/utility";
+  import { tick, untrack } from "svelte";
 
-  interface Props {
-    id?: string;
-    latex?: string;
-    mathField?: MathField | null;
-    parsingError?: boolean;
-    parsePending?: boolean;
-    editable?: boolean;
+  interface BaseProps {
+    latex: string;
+    idAttr?: string;
     hidden?: boolean;
-    update?: (arg: {latex: string}) => void;
     enter?: () => void;
     shiftEnter?: () => void;
     modifierEnter?: () => void;
+    update?: () => void;
+    commit?: () => void;
+    dataTableInfo?: DataTableInfo;
   }
 
+  interface EditableProps extends BaseProps {
+    editable: true;
+    type: MathFieldTypes;
+    parsingState: ParsingState;
+  }
+
+  interface NonEditableProps extends BaseProps {
+    editable?: false;
+    type?: MathFieldTypes;
+    parsingState?: ParsingState;
+  }
+
+  type Props = NonEditableProps | EditableProps
+
   let {
-    latex = "",
-    mathField = null,
-    parsingError = false,
-    parsePending = false,
+    latex = $bindable(""),
+    type = "math",
+    parsingState = $bindable(getInitialParsingState()),
     editable = false,
     hidden = false,
-    id,
-    update,
+    idAttr,
     enter,
     shiftEnter,
-    modifierEnter
+    modifierEnter,
+    update,
+    commit,
+    dataTableInfo
   }: Props = $props();
 
+  const id = appState.nextParserId++;
   let mathLiveField: MathfieldElement = $state();
+  let lastKnownLatex = "";
+  let isDirty = false;
+  let pendingNewLatex = false;
+  let newLatex: string;
+  let parsingPromise: Promise<ParsingResult | void> = Promise.resolve();
+  let enterPending = false;
+
+  async function setPendingLatex(immediate = false): Promise<void> {
+    await parsingPromise;
+    if (pendingNewLatex && mathLiveField) {
+
+      let startingPosition = mathLiveField.position;
+      isDirty = true;
+      latex = newLatex;
+      pendingNewLatex = false;
+
+      await tick();
+
+      if (immediate) {
+        if (mathLiveField.hasFocus()) {
+          if (startingPosition > mathLiveField.lastOffset) {
+            startingPosition = mathLiveField.lastOffset;
+          }
+          mathLiveField.position = startingPosition;
+        }
+        await parsingPromise;
+        pendingNewLatex = false; // needed to prevent the unlikely scenario where an immediateUpdate leads to an infinite loop
+      }
+    }
+  }
 
   export function getMathField() {
     return mathLiveField;
   }
 
-  export function setLatex(latex: string, setPosition: boolean = true) {
-    mathLiveField.value = latex;
-    if (setPosition) {
-      mathLiveField.position = mathLiveField.lastOffset;
-    }
-    handleMathFieldUpdate(); // update event not triggered by assigning mathLiveField.value
-  }
   export function blur() {
     if (mathLiveField) {
       mathLiveField.blur();
@@ -67,22 +109,16 @@
     }
   }
 
-  onMount(() => {
-    if (editable) {
-      setLatex(latex); // set and parse initial latex value
-    } else {
-      mathLiveField.value = latex;
-    }
-  });
-
-
   function handleMathFieldUpdate(e?: Event) {
-    update?.({latex: mathLiveField.value});
+    isDirty = true;
+    pendingNewLatex = false;
+    latex = mathLiveField.value;
+    lastKnownLatex = latex;
   } 
 
   let isDeadKeyActive = false;
 
-  function handleKeyDown(e: KeyboardEvent) {
+  async function handleKeyDown(e: KeyboardEvent) {
     if (isDeadKeyActive && e.key === '^') {
       e.stopImmediatePropagation();
       isDeadKeyActive = false;
@@ -117,16 +153,40 @@
         mathLiveField.executeCommand(['insert', '|']);
         break;
       case 'Enter':
-        if (!mathLiveField.shadowRoot.querySelector(".ui-menu-container")) {
+        if (!mathLiveField.shadowRoot?.querySelector(".ui-menu-container")) {
           e.preventDefault();
-          if (appState.activeMathField?.pendingNewLatex && !e.shiftKey && !e[appState.modifierKey]) {
-              appState.activeMathField.setPendingLatex();
-          } else if(e.shiftKey) {
-            shiftEnter?.();
-          } else if(e[appState.modifierKey]) {
-            modifierEnter?.();
-          } else {
-            enter?.();
+          if (enterPending) break;
+          enterPending = true;
+          try {
+            await tick();
+            let lastPromise: Promise<ParsingResult | void> | undefined;
+            while (parsingState.parsePending && parsingPromise !== lastPromise) {
+              lastPromise = parsingPromise;
+              await parsingPromise;
+            }
+            if (!mathLiveField?.hasFocus()) {
+              break;
+            }
+            if (pendingNewLatex && !e.shiftKey && !e[appState.modifierKey]) {
+              await setPendingLatex();
+            } else if(e.shiftKey) {
+              if (document.activeElement instanceof HTMLElement) {
+                document.activeElement.blur();
+              }
+              shiftEnter?.();
+            } else if(e[appState.modifierKey]) {
+              if (document.activeElement instanceof HTMLElement) {
+                document.activeElement.blur();
+              }
+              modifierEnter?.();
+            } else {
+              if (document.activeElement instanceof HTMLElement) {
+                document.activeElement.blur();
+              }
+              enter?.();
+            }
+          } finally {
+            enterPending = false;
           }
         }
         break;
@@ -168,20 +228,39 @@
   }
 
   function handleFocusIn() {
-    appState.activeMathField = mathField;
+    appState.activeMathField = mathLiveField;
   }
 
-  function handleFocusOut() {
+  async function handleFocusOut() {
     if (mathLiveField && !mathLiveField.hasFocus()) {
       appState.activeMathField = null;
 
-      if (mathField) {
-        mathField.setPendingLatex();
+      if (parsingState.parsingError) {
+        // there is a parsing error, invalidate existing results after leaving cell
+        appState.resultsInvalid = true;
+      }
 
-        if (mathField.parsingError) {
-          // there is a parsing error, invalidate existing results after leaving cell
+      const parseWasPending = parsingState.parsePending;
+
+      if (!parseWasPending && pendingNewLatex && mathLiveField) {
+        isDirty = true;
+        latex = newLatex;
+        pendingNewLatex = false;
+      }
+
+      if (isDirty && mathLiveField?.isConnected) {
+        isDirty = false;
+        commit?.();
+      }
+
+      if (parseWasPending) {
+        await setPendingLatex();
+        if (parsingState.parsingError) {
           appState.resultsInvalid = true;
         }
+      } else if (pendingNewLatex) {
+        await tick();
+        pendingNewLatex = false;
       }
     }
   }
@@ -311,10 +390,93 @@
     mathLiveField.menuItems = getContextMenuItems(mathLiveField, editable);
   }
 
-  $effect( () => {
-    if (!editable && mathLiveField ) {
+  $effect(() => {
+    if (!editable) {
       mathLiveField.value = latex;
+    } else if (mathLiveField && latex !== lastKnownLatex) {
+      if (latex !== newLatex) {
+        isDirty = false;
+      }  
+      mathLiveField.resetUndo();
+      pendingNewLatex = false;
+      mathLiveField.value = latex;
+      lastKnownLatex = latex;
     }
+  });
+
+  $effect(() => {
+    let cancelled = false;
+
+    if (editable) {
+      // These are the ONLY reactive dependencies we want to track
+      const currentLatex = latex;
+      const currentType = type;
+      const currentDataTableInfo = $state.snapshot(dataTableInfo);
+
+      if (currentLatex === null || currentLatex === undefined) {
+        console.warn('Attempt to parse null or undefined latex value');
+        untrack(() => {
+          if (parsingState?.parsePending) {
+            latestParseToken.set(parsingState, ++nextParseToken);
+            parsingState.parsePending = false;
+          }
+        });
+        return;
+      }
+
+      // Use untrack to prevent tracking state reads occurring inside the parser or stores
+      untrack(() => {
+        const currentParsingState = parsingState;
+        const token = ++nextParseToken;
+        latestParseToken.set(currentParsingState, token);
+        currentParsingState.parsePending = true;
+
+        (async () => {
+          triggerSaveNeeded(true);
+
+          const currentParse = (async () => {
+            try {
+              const result = await appState.parserWrapper.parseLatex(
+                currentLatex,
+                id,
+                currentType,
+                currentDataTableInfo
+              );
+
+              if (!cancelled) {
+                pendingNewLatex = result.pendingNewLatex;
+                newLatex = result.newLatex;
+                currentParsingState.parsingError = result.parsingError;
+                currentParsingState.parsingErrorMessage = result.parsingErrorMessage;
+                currentParsingState.statement = result.statement;
+              }
+
+              return result;
+            } finally {
+              if (latestParseToken.get(currentParsingState) === token) {
+                currentParsingState.parsePending = false;
+              }
+            }
+          })();
+
+          parsingPromise = currentParse;
+          const result = await currentParse;
+
+          if (!cancelled) {
+            if (result.immediateUpdate && mathLiveField) {
+              await setPendingLatex(true);
+            }
+            update?.();
+            mathCellChanged();
+          }
+        })();
+      }); 
+    }
+
+    // Runs before the effect re-runs or when the component unmounts
+    return () => {
+      cancelled = true;
+    };
   });
 
 </script>
@@ -378,7 +540,7 @@
 </style>
 
 <math-field
-  id={id}
+  id={idAttr}
   role="textbox math"
   min-font-scale=0.75
   max-matrix-cols={MAX_MATRIX_COLS}
@@ -389,12 +551,7 @@
   onmount={setup}
   bind:this={mathLiveField}
   class:editable
-  class:parsing-error={parsingError && !parsePending}
+  class:parsing-error={editable && parsingState.parsingError && !parsingState.parsePending}
   class:hidden
 >
 </math-field>
-
-
-
-
-

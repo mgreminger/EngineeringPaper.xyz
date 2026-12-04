@@ -1982,7 +1982,7 @@ test('Test sheet level number formatting', async () => {
   expect(content).toBe('9424.77796076938');
 
   // change sheet level setting number settings and make sure data table rendering updates
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
 
   await page.getByLabel('Significant Figures').dblclick();
   await page.getByLabel('Significant Figures').fill('4');
@@ -2001,7 +2001,7 @@ test('Test sheet level number formatting', async () => {
   expect(content).toBe('9.425e+3');
 
   // reset to default settings and make sure rendering updates as well
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
   await page.getByRole('button', { name: 'Restore Defaults' }).click();
   await page.getByRole('button', { name: 'Confirm' }).click();
 
@@ -2071,6 +2071,7 @@ test('Test column level number formatting', async () => {
   await page.locator('#new-sheet').click();
 
   // go back to page that was just saved
+  await new Promise((resolve, _reject) => setTimeout(resolve, 500));
   await page.evaluate(() => window.history.back());
   await page.locator('h3 >> text=Retrieving Sheet').waitFor({state: 'detached', timeout: 5000});
 
@@ -2646,7 +2647,7 @@ test('Test convert data table to selector table', async () => {
   expect(content).toBe('Temp');
 
   // Undo the selector table conversion
-  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.locator('#cell-4 >> button >> text=Undo').click();
 
   await page.waitForSelector('div.status-footer', {state: 'detached'});
 
@@ -2781,7 +2782,7 @@ test('Test convert data table to slector table with calculation column', async (
   expect(content).toBe('m^2');
 
   // make sure undo conversion works for calculated column
-  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.locator('#cell-2 >> button >> text=Undo').click();
 
   await page.waitForSelector('div.status-footer', {state: 'detached'});
 
