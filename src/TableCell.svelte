@@ -244,21 +244,23 @@
     }
   }
 
-  async function handleSelectedRowChange() {
+  async function handleSelectedRowChange(storeUndo = true) {
     triggerSaveNeeded(true);
-    storeUndoDiff("Change Selector Table Selected Row");
+    if (storeUndo) {
+      storeUndoDiff("Change Selector Table Selected Row");
+    }
     await parseTableStatements();
     mathCellChanged();
   }
 
   function addRowDocumentation() {
-    tableCell.addRowDocumentation()
-    appState.cells = appState.cells;
+    tableCell.addRowDocumentation();
+    storeUndoDiff('Add Selector Table Row Documentation');
   }
 
   function deleteRowDocumentation() {
-    tableCell.deleteRowDocumentation()
-    appState.cells = appState.cells;
+    tableCell.deleteRowDocumentation();
+    storeUndoDiff('Delete Selector Table Row Documentation');
   }
 
   function highlightDiv(id: string) {
@@ -275,6 +277,7 @@
 
   async function addRow() {
     tableCell.addRow();
+    storeUndoDiff('Add Selector Table Row');
     await tick();
     highlightDiv(`#row-label-${index}-${numRows-1}`);
   }
@@ -287,14 +290,16 @@
   }
 
   async function deleteRow(rowIndex: number) {
-    if (tableCell.deleteRow(rowIndex)) {
-      await handleSelectedRowChange();
+    const selectedRowChanged = tableCell.deleteRow(rowIndex);
+    storeUndoDiff("Delete Selector Table Row");
+
+    if (selectedRowChanged) {
+      await handleSelectedRowChange(false);
     } else {
       await parseTableStatements();
     }
 
     triggerSaveNeeded(true);
-    storeUndoDiff("Delete Selector Table Row");
     mathCellChanged();
   }
 
@@ -543,7 +548,7 @@
           name={`selected_row_${index}`}
           bind:group={tableCell.selectedRow}
           value={i}
-          onchange={handleSelectedRowChange}
+          onchange={() => handleSelectedRowChange()}
         >
         <TextBox
           enter={() => handleEnter(i)}
