@@ -14,7 +14,12 @@ test.beforeEach(async () => {await newSheet(page)});
 
 
 test('Test edit math cell then add call with enter', async () => {
+  await expect(page.locator('#save-sheet ~ div.dot')).not.toBeVisible();
+
   await page.locator('#cell-0 >> math-field.editable').type('x=');
+
+  await expect(page.locator('#save-sheet ~ div.dot')).toBeVisible();
+
   await page.locator('#cell-0 >> math-field.editable').press('Enter');
   await page.locator('#cell-1 >> math-field.editable').type('y=');
   await page.keyboard.press('Escape'); 
@@ -55,7 +60,9 @@ test('Test edit math cell then add call with enter', async () => {
   await expect(page.locator('#cell-0')).toBeAttached();
 
   // redo everything
+  await expect(page.locator('#save-sheet ~ div.dot')).not.toBeVisible();
   await page.getByRole('button', { name: 'Redo Edit Math Cell' }).click();
+  await expect(page.locator('#save-sheet ~ div.dot')).toBeVisible();
   await page.getByRole('button', { name: 'Redo Insert Math Cell' }).click();
   await page.getByRole('button', { name: 'Redo Edit Math Cell' }).click();
 
