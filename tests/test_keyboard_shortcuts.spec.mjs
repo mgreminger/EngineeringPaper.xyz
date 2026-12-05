@@ -67,7 +67,7 @@ test('Test keyboard shortcuts', async ({ browserName }) => {
   await page.keyboard.press('Escape');
   await page.getByText('Math Cell', { exact: true }).waitFor({state: "detached", timeout: 1000});
 
-  // test double modifier-D to delete cell
+  // test modifier-D to delete cell
   await page.keyboard.press(modifierKey+"+D");
   await page.waitForSelector('.status-footer', { state: 'detached' });
 

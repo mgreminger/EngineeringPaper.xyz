@@ -2595,6 +2595,7 @@ Please include a link to this sheet in the email to assist in debugging the prob
           {/if}
         </div>
         <HeaderGlobalAction
+          id="undo"
           iconDescription={`Undo ${appState.undoDescription}`}
           tooltipAlignment="end"
           disabled={!appState.undoAvailable}
@@ -2602,6 +2603,7 @@ Please include a link to this sheet in the email to assist in debugging the prob
           icon={Undo}
         />
         <HeaderGlobalAction 
+          id="redo"
           class="hide-when-narrow" 
           iconDescription={`Redo ${appState.redoDescription}`}
           tooltipAlignment="end"

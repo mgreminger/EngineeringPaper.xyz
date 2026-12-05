@@ -324,3 +324,309 @@ test('Test selector table undo/redo', async () => {
   content = await page.textContent('#result-value-1');
   expect(content).toBe('6');
 });
+
+test('Test drag cell to reorder undo/redo', async () => {
+  await page.locator('#cell-0 >> math-field.editable').type("0=");
+
+  await page.locator('#add-math-cell').click();
+  await page.locator('#cell-1 >> math-field.editable').type("1=");
+
+  await page.locator('#add-math-cell').click();
+  await page.locator('#cell-2 >> math-field.editable').type("2=");
+
+  await page.locator('#add-math-cell').click();
+  await page.locator('#cell-3 >> math-field.editable').type("3=");
+
+  await page.locator('#add-math-cell').click();
+  await page.locator('#cell-4 >> math-field.editable').type("4=");
+
+  await page.locator('#add-math-cell').click();
+  await page.locator('#cell-5 >> math-field.editable').type("5=");
+
+  await page.locator('#add-math-cell').click();
+  await page.locator('#cell-6 >> math-field.editable').type("6=");
+
+  await page.locator('#cell-container-0 >> button[title="Drag to Move Cell"]')
+            .dragTo(page.locator('#cell-container-6 >> button[title="Drag to Move Cell"]'));
+
+  await page.waitForSelector('.status-footer', { state: 'detached'});
+
+  let content = await page.textContent('#result-value-0');
+  expect(parseLatexFloat(content)).toBeCloseTo(1, precision);
+
+  content = await page.textContent('#result-value-1');
+  expect(parseLatexFloat(content)).toBeCloseTo(2, precision);
+
+  content = await page.textContent('#result-value-2');
+  expect(parseLatexFloat(content)).toBeCloseTo(3, precision);
+
+  content = await page.textContent('#result-value-3');
+  expect(parseLatexFloat(content)).toBeCloseTo(4, precision);
+
+  content = await page.textContent('#result-value-4');
+  expect(parseLatexFloat(content)).toBeCloseTo(5, precision);
+
+  content = await page.textContent('#result-value-5');
+  expect(parseLatexFloat(content)).toBeCloseTo(6, precision);
+
+  content = await page.textContent('#result-value-6');
+  expect(parseLatexFloat(content)).toBeCloseTo(0, precision);
+
+  // Undo drag cell
+  await page.getByRole('button', { name: 'Undo Drag Cell' }).click();
+
+  await page.waitForSelector('.status-footer', { state: 'detached'});
+
+  content = await page.textContent('#result-value-0');
+  expect(parseLatexFloat(content)).toBeCloseTo(0, precision);
+
+  content = await page.textContent('#result-value-1');
+  expect(parseLatexFloat(content)).toBeCloseTo(1, precision);
+
+  content = await page.textContent('#result-value-2');
+  expect(parseLatexFloat(content)).toBeCloseTo(2, precision);
+
+  content = await page.textContent('#result-value-3');
+  expect(parseLatexFloat(content)).toBeCloseTo(3, precision);
+
+  content = await page.textContent('#result-value-4');
+  expect(parseLatexFloat(content)).toBeCloseTo(4, precision);
+
+  content = await page.textContent('#result-value-5');
+  expect(parseLatexFloat(content)).toBeCloseTo(5, precision);
+
+  content = await page.textContent('#result-value-6');
+  expect(parseLatexFloat(content)).toBeCloseTo(6, precision);
+
+  // Redo drag cell
+  await page.getByRole('button', { name: 'Redo Drag Cell' }).click();
+
+  await expect(page.locator('#redo')).toBeDisabled();
+
+  await page.waitForSelector('.status-footer', { state: 'detached'});
+
+  content = await page.textContent('#result-value-0');
+  expect(parseLatexFloat(content)).toBeCloseTo(1, precision);
+
+  content = await page.textContent('#result-value-1');
+  expect(parseLatexFloat(content)).toBeCloseTo(2, precision);
+
+  content = await page.textContent('#result-value-2');
+  expect(parseLatexFloat(content)).toBeCloseTo(3, precision);
+
+  content = await page.textContent('#result-value-3');
+  expect(parseLatexFloat(content)).toBeCloseTo(4, precision);
+
+  content = await page.textContent('#result-value-4');
+  expect(parseLatexFloat(content)).toBeCloseTo(5, precision);
+
+  content = await page.textContent('#result-value-5');
+  expect(parseLatexFloat(content)).toBeCloseTo(6, precision);
+
+  content = await page.textContent('#result-value-6');
+  expect(parseLatexFloat(content)).toBeCloseTo(0, precision);
+});
+
+test('Test move cell button undo/redo', async () => {
+  await page.locator('#cell-0 >> math-field.editable').type("0=");
+
+  await page.locator('#add-math-cell').click();
+  await page.locator('#cell-1 >> math-field.editable').type("1=");
+
+  await page.locator('#add-math-cell').click();
+  await page.locator('#cell-2 >> math-field.editable').type("2=");
+
+  await page.locator('#add-math-cell').click();
+  await page.locator('#cell-3 >> math-field.editable').type("3=");
+
+  await page.locator('#add-math-cell').click();
+  await page.locator('#cell-4 >> math-field.editable').type("4=");
+
+  await page.locator('#add-math-cell').click();
+  await page.locator('#cell-5 >> math-field.editable').type("5=");
+
+  await page.locator('#add-math-cell').click();
+  await page.locator('#cell-6 >> math-field.editable').type("6=");
+
+  await page.locator('#up-3').click();
+  await page.locator('#down-5').click();
+
+  await page.waitForSelector('.status-footer', { state: 'detached'});
+
+  let content = await page.textContent('#result-value-0');
+  expect(parseLatexFloat(content)).toBeCloseTo(0, precision);
+
+  content = await page.textContent('#result-value-1');
+  expect(parseLatexFloat(content)).toBeCloseTo(1, precision);
+
+  content = await page.textContent('#result-value-2');
+  expect(parseLatexFloat(content)).toBeCloseTo(3, precision);
+
+  content = await page.textContent('#result-value-3');
+  expect(parseLatexFloat(content)).toBeCloseTo(2, precision);
+
+  content = await page.textContent('#result-value-4');
+  expect(parseLatexFloat(content)).toBeCloseTo(4, precision);
+
+  content = await page.textContent('#result-value-5');
+  expect(parseLatexFloat(content)).toBeCloseTo(6, precision);
+
+  content = await page.textContent('#result-value-6');
+  expect(parseLatexFloat(content)).toBeCloseTo(5, precision);
+
+  // Undo the two moves
+  await page.getByRole('button', { name: 'Undo Move Cell Down' }).click();
+  await page.getByRole('button', { name: 'Undo Move Cell Up' }).click();
+
+  await page.waitForSelector('.status-footer', { state: 'detached'});
+
+  content = await page.textContent('#result-value-0');
+  expect(parseLatexFloat(content)).toBeCloseTo(0, precision);
+
+  content = await page.textContent('#result-value-1');
+  expect(parseLatexFloat(content)).toBeCloseTo(1, precision);
+
+  content = await page.textContent('#result-value-2');
+  expect(parseLatexFloat(content)).toBeCloseTo(2, precision);
+
+  content = await page.textContent('#result-value-3');
+  expect(parseLatexFloat(content)).toBeCloseTo(3, precision);
+
+  content = await page.textContent('#result-value-4');
+  expect(parseLatexFloat(content)).toBeCloseTo(4, precision);
+
+  content = await page.textContent('#result-value-5');
+  expect(parseLatexFloat(content)).toBeCloseTo(5, precision);
+
+  content = await page.textContent('#result-value-6');
+  expect(parseLatexFloat(content)).toBeCloseTo(6, precision);
+
+  // Redo the two moves
+  await page.getByRole('button', { name: 'Redo Move Cell Up' }).click();
+  await page.getByRole('button', { name: 'Redo Move Cell Down' }).click();
+
+  await expect(page.locator('#redo')).toBeDisabled();
+
+  await page.waitForSelector('.status-footer', { state: 'detached'});
+
+  content = await page.textContent('#result-value-0');
+  expect(parseLatexFloat(content)).toBeCloseTo(0, precision);
+
+  content = await page.textContent('#result-value-1');
+  expect(parseLatexFloat(content)).toBeCloseTo(1, precision);
+
+  content = await page.textContent('#result-value-2');
+  expect(parseLatexFloat(content)).toBeCloseTo(3, precision);
+
+  content = await page.textContent('#result-value-3');
+  expect(parseLatexFloat(content)).toBeCloseTo(2, precision);
+
+  content = await page.textContent('#result-value-4');
+  expect(parseLatexFloat(content)).toBeCloseTo(4, precision);
+
+  content = await page.textContent('#result-value-5');
+  expect(parseLatexFloat(content)).toBeCloseTo(6, precision);
+
+  content = await page.textContent('#result-value-6');
+  expect(parseLatexFloat(content)).toBeCloseTo(5, precision);
+});
+
+test('Test delete cell undo/redo', async () => {
+  const modifierKey = (await page.evaluate('window.modifierKey') )=== "metaKey" ? "Meta" : "Control";
+
+  await page.locator('#cell-0 >> math-field.editable').type("0=");
+
+  await page.locator('#add-math-cell').click();
+  await page.locator('#cell-1 >> math-field.editable').type("1=");
+
+  await page.locator('#add-math-cell').click();
+  await page.locator('#cell-2 >> math-field.editable').type("2=");
+
+  await page.locator('#add-math-cell').click();
+  await page.locator('#cell-3 >> math-field.editable').type("3=");
+
+  await page.locator('#add-math-cell').click();
+  await page.locator('#cell-4 >> math-field.editable').type("4=");
+
+  await page.locator('#add-math-cell').click();
+  await page.locator('#cell-5 >> math-field.editable').type("5=");
+
+  await page.locator('#add-math-cell').click();
+  await page.locator('#cell-6 >> math-field.editable').type("6=");
+
+  await page.locator('#delete-3').click();
+  
+  await page.locator('#cell-4 math-field.editable').click();
+  await page.keyboard.press(modifierKey+"+D");
+
+  await page.waitForSelector('.status-footer', { state: 'detached'});
+
+  let content = await page.textContent('#result-value-0');
+  expect(parseLatexFloat(content)).toBeCloseTo(0, precision);
+
+  content = await page.textContent('#result-value-1');
+  expect(parseLatexFloat(content)).toBeCloseTo(1, precision);
+
+  content = await page.textContent('#result-value-2');
+  expect(parseLatexFloat(content)).toBeCloseTo(2, precision);
+
+  content = await page.textContent('#result-value-3');
+  expect(parseLatexFloat(content)).toBeCloseTo(4, precision);
+
+  content = await page.textContent('#result-value-4');
+  expect(parseLatexFloat(content)).toBeCloseTo(6, precision);
+
+  await expect(page.locator('#result-value-5')).not.toBeAttached();
+
+  // Undo the two cell deletes
+  await page.getByRole('button', { name: 'Undo Delete Math Cell' }).click();
+  await page.getByRole('button', { name: 'Undo Delete Math Cell' }).click();
+
+  await page.waitForSelector('.status-footer', { state: 'detached'});
+
+  content = await page.textContent('#result-value-0');
+  expect(parseLatexFloat(content)).toBeCloseTo(0, precision);
+
+  content = await page.textContent('#result-value-1');
+  expect(parseLatexFloat(content)).toBeCloseTo(1, precision);
+
+  content = await page.textContent('#result-value-2');
+  expect(parseLatexFloat(content)).toBeCloseTo(2, precision);
+
+  content = await page.textContent('#result-value-3');
+  expect(parseLatexFloat(content)).toBeCloseTo(3, precision);
+
+  content = await page.textContent('#result-value-4');
+  expect(parseLatexFloat(content)).toBeCloseTo(4, precision);
+
+  content = await page.textContent('#result-value-5');
+  expect(parseLatexFloat(content)).toBeCloseTo(5, precision);
+
+  content = await page.textContent('#result-value-6');
+  expect(parseLatexFloat(content)).toBeCloseTo(6, precision);
+
+  // Redo the two moves
+  await page.getByRole('button', { name: 'Redo Delete Math Cell' }).click();
+  await page.getByRole('button', { name: 'Redo Delete Math Cell' }).click();
+
+  await expect(page.locator('#redo')).toBeDisabled();
+
+  await page.waitForSelector('.status-footer', { state: 'detached'});
+
+  content = await page.textContent('#result-value-0');
+  expect(parseLatexFloat(content)).toBeCloseTo(0, precision);
+
+  content = await page.textContent('#result-value-1');
+  expect(parseLatexFloat(content)).toBeCloseTo(1, precision);
+
+  content = await page.textContent('#result-value-2');
+  expect(parseLatexFloat(content)).toBeCloseTo(2, precision);
+
+  content = await page.textContent('#result-value-3');
+  expect(parseLatexFloat(content)).toBeCloseTo(4, precision);
+
+  content = await page.textContent('#result-value-4');
+  expect(parseLatexFloat(content)).toBeCloseTo(6, precision);
+
+  await expect(page.locator('#result-value-5')).not.toBeAttached();
+});
