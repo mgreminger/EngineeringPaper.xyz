@@ -630,3 +630,79 @@ test('Test delete cell undo/redo', async () => {
 
   await expect(page.locator('#result-value-5')).not.toBeAttached();
 });
+
+test('Test sheet level settings undo/redo', async () => {
+  // first test that automatic simplification is on by default
+  await page.setLatex(0, String.raw`pi=`);
+
+  await page.waitForSelector('.status-footer', { state: 'detached'});
+
+  let content = await page.textContent('#result-value-0');
+  expect(content).toBe('3.14159265358979');
+
+  // set fixed precision for output
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
+  await page.locator('label').filter({ hasText: 'Fixed' }).locator('span').first().click();
+  await page.getByLabel('Significant Figures After Decimal Point').dblclick();
+  await page.getByLabel('Significant Figures After Decimal Point').fill('5');
+  await page.getByRole('button', { name: 'Confirm' }).click();
+
+  await page.waitForSelector('.status-footer', { state: 'detached'});
+
+  content = await page.textContent('#result-value-0');
+  expect(content).toBe('3.14159');
+
+  // undo settings change
+  await page.getByRole('button', { name: 'Undo Edit Sheet Settings' }).click();
+
+  await page.waitForSelector('.status-footer', { state: 'detached'});
+
+  content = await page.textContent('#result-value-0');
+  expect(content).toBe('3.14159265358979');
+
+  // redo settings change
+  await page.getByRole('button', { name: 'Redo Edit Sheet Settings' }).click();
+
+  await page.waitForSelector('.status-footer', { state: 'detached'});
+
+  content = await page.textContent('#result-value-0');
+  expect(content).toBe('3.14159');
+});
+
+test('Test math cell number format settings undo/redo', async () => {
+  // first test that automatic simplification is on by default
+  await page.setLatex(0, String.raw`pi=`);
+
+  await page.waitForSelector('.status-footer', { state: 'detached'});
+
+  let content = await page.textContent('#result-value-0');
+  expect(content).toBe('3.14159265358979');
+
+  // set fixed precision for output
+  await page.locator('#number-format-0').click();
+  await page.locator('label').filter({ hasText: 'Fixed' }).locator('span').first().click();
+  await page.getByLabel('Significant Figures After Decimal Point').dblclick();
+  await page.getByLabel('Significant Figures After Decimal Point').fill('5');
+  await page.getByRole('button', { name: 'Confirm' }).click();
+
+  await page.waitForSelector('.status-footer', { state: 'detached'});
+
+  content = await page.textContent('#result-value-0');
+  expect(content).toBe('3.14159');
+
+  // undo settings change
+  await page.getByRole('button', { name: 'Undo Edit Math Cell Number Format Settings' }).click();
+
+  await page.waitForSelector('.status-footer', { state: 'detached'});
+
+  content = await page.textContent('#result-value-0');
+  expect(content).toBe('3.14159265358979');
+
+  // redo settings change
+  await page.getByRole('button', { name: 'Redo Edit Math Cell Number Format Settings' }).click();
+
+  await page.waitForSelector('.status-footer', { state: 'detached'});
+
+  content = await page.textContent('#result-value-0');
+  expect(content).toBe('3.14159');
+});
