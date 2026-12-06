@@ -1215,3 +1215,90 @@ test('Test math cell auto-convert to plot cell undo/redo', async () => {
   await expect(page.locator('#plot-expression-1-0')).toBeVisible();
   await expect(page.locator('g.trace.scatter:visible')).toHaveCount(1);
 });
+
+test('Test selector table parameter names and column units undo/redo', async () => {
+  await page.locator('#cell-0 >> math-field.editable').type('VarA=');
+  await page.locator('#cell-0 >> math-field.editable').press('Enter');
+  await page.locator('#cell-1 >> math-field.editable').type('VarB=');
+
+  await page.locator('#add-table-cell').click();
+
+  await page.locator('#grid-cell-2-0-0 math-field.editable').type('1000');
+  await page.locator('#grid-cell-2-0-1 math-field.editable').type('3');
+  await page.keyboard.press('Escape');
+
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+
+  // Before renaming table parameters, VarA and VarB remain unassigned
+  expect(await page.textContent('#result-value-0')).toBe('VarA');
+  expect(await page.textContent('#result-value-1')).toBe('VarB');
+
+  // Rename parameter columns from Var1/Var2 to VarA/VarB
+  await page.locator('#parameter-name-2-0 math-field.editable').click({ clickCount: 3 });
+  await page.locator('#parameter-name-2-0 math-field.editable').type('VarA');
+  await page.locator('#parameter-name-2-1 math-field.editable').click({ clickCount: 3 });
+  await page.locator('#parameter-name-2-1 math-field.editable').type('VarB');
+  await page.keyboard.press('Escape');
+
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+
+  expect(await page.textContent('#result-value-0')).toBe('1000');
+  expect(await page.textContent('#result-units-0')).toBe('');
+  expect(await page.textContent('#result-value-1')).toBe('3');
+  expect(await page.textContent('#result-units-1')).toBe('');
+
+  // Add column units ([mm] and [km]) and verify conversion to SI base units (m)
+  await page.locator('#parameter-units-2-0 math-field.editable').type('[mm]');
+  await page.locator('#parameter-units-2-1 math-field.editable').type('[km]');
+  await page.keyboard.press('Escape');
+
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+
+  expect(await page.textContent('#result-value-0')).toBe('1');
+  expect(await page.textContent('#result-units-0')).toBe('m');
+  expect(await page.textContent('#result-value-1')).toBe('3000');
+  expect(await page.textContent('#result-units-1')).toBe('m');
+
+  // Undo both column unit edits
+  await page.getByRole('button', { name: 'Undo Edit Selector Table Column Units' }).click();
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  expect(await page.textContent('#result-value-0')).toBe('1');
+  expect(await page.textContent('#result-units-0')).toBe('m');
+  expect(await page.textContent('#result-value-1')).toBe('3');
+  expect(await page.textContent('#result-units-1')).toBe('');
+
+  await page.getByRole('button', { name: 'Undo Edit Selector Table Column Units' }).click();
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  expect(await page.textContent('#result-value-0')).toBe('1000');
+  expect(await page.textContent('#result-units-0')).toBe('');
+  expect(await page.textContent('#result-value-1')).toBe('3');
+  expect(await page.textContent('#result-units-1')).toBe('');
+
+  // Undo both parameter name edits
+  await page.getByRole('button', { name: 'Undo Edit Selector Table Parameter Name' }).click();
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  expect(await page.textContent('#result-value-0')).toBe('1000');
+  expect(await page.textContent('#result-value-1')).toBe('VarB');
+
+  await page.getByRole('button', { name: 'Undo Edit Selector Table Parameter Name' }).click();
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  expect(await page.textContent('#result-value-0')).toBe('VarA');
+  expect(await page.textContent('#result-value-1')).toBe('VarB');
+
+  // Redo parameter name and column unit edits
+  await page.getByRole('button', { name: 'Redo Edit Selector Table Parameter Name' }).click();
+  await page.getByRole('button', { name: 'Redo Edit Selector Table Parameter Name' }).click();
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  expect(await page.textContent('#result-value-0')).toBe('1000');
+  expect(await page.textContent('#result-value-1')).toBe('3');
+
+  await page.getByRole('button', { name: 'Redo Edit Selector Table Column Units' }).click();
+  await page.getByRole('button', { name: 'Redo Edit Selector Table Column Units' }).click();
+  await expect(page.locator('#redo')).toBeDisabled();
+
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  expect(await page.textContent('#result-value-0')).toBe('1');
+  expect(await page.textContent('#result-units-0')).toBe('m');
+  expect(await page.textContent('#result-value-1')).toBe('3000');
+  expect(await page.textContent('#result-units-1')).toBe('m');
+});
