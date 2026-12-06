@@ -1172,3 +1172,46 @@ test('Test plot cell log x non-positive limit warning undo/redo', async () => {
   await expect(page.locator('#redo')).toBeDisabled();
   await expect(page.locator('#cell-1 svg.error')).not.toBeVisible();
 });
+
+test('Test math cell auto-convert to plot cell undo/redo', async () => {
+  await expect(page.locator('#save-sheet ~ div.dot')).not.toBeVisible();
+
+  await page.locator('#cell-0 >> math-field.editable').type('y=x');
+  await page.locator('#cell-0 >> math-field.editable').press('Enter');
+
+  await expect(page.locator('#cell-1 >> math-field.editable')).toBeVisible();
+  await expect(page.locator('#plot-expression-1-0')).not.toBeAttached();
+
+  // Typing a range query auto-converts cell 1 from a math cell into a plot cell
+  await page.locator('#cell-1 >> math-field.editable').type('y(0<=x<=10)=');
+
+  await expect(page.locator('#plot-expression-1-0')).toBeVisible();
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect(page.locator('g.trace.scatter:visible')).toHaveCount(1);
+
+  // Undo conversion: cell 1 reverts to a blank math cell
+  await page.getByRole('button', { name: 'Undo Edit Math Cell' }).click();
+
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect(page.locator('#plot-expression-1-0')).not.toBeAttached();
+  await expect(page.locator('g.trace.scatter:visible')).toHaveCount(0);
+  await expect(page.locator('#cell-1 >> math-field.editable')).toBeVisible();
+
+  // Undo remaining steps to confirm conversion only added one undo entry
+  await page.getByRole('button', { name: 'Undo Insert Math Cell' }).click();
+  await expect(page.locator('#cell-1')).not.toBeAttached();
+
+  await page.getByRole('button', { name: 'Undo Edit Math Cell' }).click();
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect(page.locator('#save-sheet ~ div.dot')).not.toBeVisible();
+
+  // Redo everything back to the rendered plot cell
+  await page.getByRole('button', { name: 'Redo Edit Math Cell' }).click();
+  await page.getByRole('button', { name: 'Redo Insert Math Cell' }).click();
+  await page.getByRole('button', { name: 'Redo Edit Math Cell' }).click();
+
+  await expect(page.locator('#redo')).toBeDisabled();
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect(page.locator('#plot-expression-1-0')).toBeVisible();
+  await expect(page.locator('g.trace.scatter:visible')).toHaveCount(1);
+});

@@ -476,6 +476,17 @@
     }
   }
 
+  function commit() {
+    const isPlotQuery = Boolean(
+      parsingState.statement &&
+      (("isRange" in parsingState.statement && parsingState.statement.isRange) ||
+        parsingState.statement.type === "parametricRange")
+    );
+    if (!isPlotQuery) {
+      storeUndoDiff("Edit Math Cell");
+    }
+  }
+
   $effect(() => {
     if (appState.activeCell === index) {
       focus();
@@ -496,6 +507,7 @@
               parsingState.statement.type === "parametricRange")
             ) {
             appState.cells = [...appState.cells.slice(0,index), new PlotCell(mathCell), ...appState.cells.slice(index+1)];
+            storeUndoDiff('Edit Math Cell');
           }
         })();
       }
@@ -670,7 +682,7 @@
     bind:this={mathField}
     bind:latex={mathCell.latex}
     enter={handleEnter}
-    commit={() => storeUndoDiff("Edit Math Cell")}
+    commit={commit}
   />
   {#if parsingState.parsingError}
     {#if !parsingState.parsePending}
