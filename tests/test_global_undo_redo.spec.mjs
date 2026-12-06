@@ -1302,3 +1302,169 @@ test('Test selector table parameter names and column units undo/redo', async () 
   expect(await page.textContent('#result-value-1')).toBe('3000');
   expect(await page.textContent('#result-units-1')).toBe('m');
 });
+
+test('Test piecewise cell undo/redo', async () => {
+  const expectResults = async (r0, r1, r2) => {
+    await page.waitForSelector('text=Updating...', { state: 'detached' });
+    await expect(page.locator('#result-value-0')).toHaveText(r0);
+    await expect(page.locator('#result-value-1')).toHaveText(r1);
+    await expect(page.locator('#result-value-2')).toHaveText(r2);
+  };
+
+  const getResult0 = () =>
+    page.locator('#result-value-0').evaluateAll((els) => els[0]?.textContent ?? null);
+
+  await expect(page.locator('#save-sheet ~ div.dot')).not.toBeVisible();
+
+  // Set up 3 query points to test overlapping conditions and 'otherwise' fallback
+  await page.locator('#cell-0 >> math-field.editable').type('y(x=2)=');
+  await page.locator('#cell-0 >> math-field.editable').press('Enter');
+  await page.locator('#cell-1 >> math-field.editable').type('y(x=7)=');
+  await page.locator('#cell-1 >> math-field.editable').press('Enter');
+  await page.locator('#cell-2 >> math-field.editable').type('y(x=15)=');
+
+  await page.locator('#add-piecewise-cell').click();
+  await expect(page.locator('#delete-row-3-0')).not.toBeAttached();
+
+  // Populate initial 2-row piecewise cell with parameter 'z' first
+  await page.locator('#piecewise-parameter-3 math-field.editable').type('z');
+  await page.locator('#piecewise-expression-3-0 math-field.editable').type('10');
+  await page.locator('#piecewise-condition-3-0 math-field.editable').type('x<5');
+  await page.locator('#piecewise-expression-3-1 math-field.editable').type('30');
+  await page.keyboard.press('Escape');
+
+  await page.waitForSelector('text=Updating...', { state: 'detached' });
+  await expect.poll(getResult0).not.toBe('10');
+
+  // Rename parameter 'z' -> 'y': x=2 matches row 0 (10); x=7 and x=15 use 'otherwise' (30)
+  await page.locator('#piecewise-parameter-3 math-field.editable').click({ clickCount: 3 });
+  await page.locator('#piecewise-parameter-3 math-field.editable').type('y');
+  await page.keyboard.press('Escape');
+
+  await expectResults('10', '30', '30');
+
+  // Add row 1 via button (#add-row-3), populate overlapping condition (x<10),
+  // then press Enter to also exercise adding row 2 via keyboard
+  await page.locator('#add-row-3').click();
+  await expect(page.locator('#delete-row-3-0')).toBeVisible();
+
+  await page.locator('#piecewise-expression-3-1 math-field.editable').type('20');
+  await page.locator('#piecewise-condition-3-1 math-field.editable').type('x<10');
+  await page.locator('#piecewise-condition-3-1 math-field.editable').press('Enter');
+
+  await expect(page.locator('#piecewise-condition-3-2 math-field.editable')).toBeAttached();
+  await page.locator('#piecewise-expression-3-2 math-field.editable').type('25');
+  await page.locator('#piecewise-condition-3-2 math-field.editable').type('x<20');
+  
+  await page.keyboard.press('Escape');
+
+  // x=2 satisfies x<5, x<10, and x<20 -> first true (10) wins; x=7 -> 20; x=15 -> 25
+  await expectResults('10', '20', '25');
+
+  // Overwrite 'otherwise' expression (30 -> 40) and row 2 condition (x<20 -> x<12)
+  // so x=15 falls through to the updated 'otherwise' value (40)
+  await page.locator('#piecewise-expression-3-3 math-field.editable').click({ clickCount: 3 });
+  await page.locator('#piecewise-expression-3-3 math-field.editable').type('40');
+  await page.locator('#piecewise-condition-3-2 math-field.editable').click({ clickCount: 3 });
+  await page.locator('#piecewise-condition-3-2 math-field.editable').type('x<12');
+  await page.keyboard.press('Escape');
+
+  await expectResults('10', '20', '40');
+
+  // Delete row 0 (10 if x<5): x=2 now falls into the new first condition (20 if x<10)
+  await page.locator('#delete-row-3-0').click();
+  await expectResults('20', '20', '40');
+
+  // Delete new row 0 (20 if x<10): leaves 2 rows (25 if x<12, 40 otherwise) and hides delete buttons
+  await page.locator('#delete-row-3-0').click();
+  await expect(page.locator('#delete-row-3-0')).not.toBeAttached();
+  await expectResults('25', '25', '40');
+
+  // Undo all edits step-by-step
+  await page.getByRole('button', { name: 'Undo Delete Piecewise Cell Row' }).click();
+  await expect(page.locator('#delete-row-3-0')).toBeVisible();
+  await expectResults('20', '20', '40');
+
+  await page.getByRole('button', { name: 'Undo Delete Piecewise Cell Row' }).click();
+  await expectResults('10', '20', '40');
+
+  await page.getByRole('button', { name: 'Undo Edit Piecewise Cell Condition' }).click();
+  await expectResults('10', '20', '25');
+
+  await page.getByRole('button', { name: 'Undo Edit Piecewise Cell Expression' }).click();
+  await expectResults('10', '20', '25');
+
+  await page.getByRole('button', { name: 'Undo Edit Piecewise Cell Condition' }).click();
+  await expect(page.locator('#piecewise-condition-3-2 svg.error')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Undo Edit Piecewise Cell Expression' }).click();
+  await expect(page.locator('#piecewise-expression-3-2 svg.error')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Undo Add Piecewise Cell Row' }).click();
+  await expectResults('10', '20', '30');
+
+  await page.getByRole('button', { name: 'Undo Edit Piecewise Cell Condition' }).click();
+  await expect(page.locator('#piecewise-condition-3-1 svg.error')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Undo Edit Piecewise Cell Expression' }).click();
+  await expect(page.locator('#piecewise-expression-3-1 svg.error')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Undo Add Piecewise Cell Row' }).click();
+  await expect(page.locator('#delete-row-3-0')).not.toBeAttached();
+  await expectResults('10', '30', '30');
+
+  await page.getByRole('button', { name: 'Undo Edit Piecewise Cell Parameter' }).click();
+  await page.waitForSelector('text=Updating...', { state: 'detached' });
+  await expect.poll(getResult0).not.toBe('10');
+
+  await page.getByRole('button', { name: 'Undo Edit Piecewise Cell Expression' }).click();
+  await expect(page.locator('#piecewise-expression-3-1 svg.error')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Undo Edit Piecewise Cell Condition' }).click();
+  await expect(page.locator('#piecewise-condition-3-0 svg.error')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Undo Edit Piecewise Cell Expression' }).click();
+  await page.getByRole('button', { name: 'Undo Edit Piecewise Cell Parameter' }).click();
+
+  await page.getByRole('button', { name: 'Undo Insert Piecewise Expression Cell' }).click();
+  await expect(page.locator('#cell-3')).not.toBeAttached();
+
+  await page.getByRole('button', { name: 'Undo Edit Math Cell' }).click();
+  await page.getByRole('button', { name: 'Undo Insert Math Cell' }).click();
+  await page.getByRole('button', { name: 'Undo Edit Math Cell' }).click();
+  await page.getByRole('button', { name: 'Undo Insert Math Cell' }).click();
+  await page.getByRole('button', { name: 'Undo Edit Math Cell' }).click();
+
+  await page.waitForSelector('text=Updating...', { state: 'detached' });
+  await expect(page.locator('#save-sheet ~ div.dot')).not.toBeVisible();
+
+  // Redo all edits back to the final state
+  await page.getByRole('button', { name: 'Redo Edit Math Cell' }).click();
+  await page.getByRole('button', { name: 'Redo Insert Math Cell' }).click();
+  await page.getByRole('button', { name: 'Redo Edit Math Cell' }).click();
+  await page.getByRole('button', { name: 'Redo Insert Math Cell' }).click();
+  await page.getByRole('button', { name: 'Redo Edit Math Cell' }).click();
+  await page.getByRole('button', { name: 'Redo Insert Piecewise Expression Cell' }).click();
+  await page.getByRole('button', { name: 'Redo Edit Piecewise Cell Parameter' }).click();
+  await page.getByRole('button', { name: 'Redo Edit Piecewise Cell Expression' }).click();
+  await page.getByRole('button', { name: 'Redo Edit Piecewise Cell Condition' }).click();
+  await page.getByRole('button', { name: 'Redo Edit Piecewise Cell Expression' }).click();
+  await page.getByRole('button', { name: 'Redo Edit Piecewise Cell Parameter' }).click();
+  await page.getByRole('button', { name: 'Redo Add Piecewise Cell Row' }).click();
+  await page.getByRole('button', { name: 'Redo Edit Piecewise Cell Expression' }).click();
+  await page.getByRole('button', { name: 'Redo Edit Piecewise Cell Condition' }).click();
+  await page.getByRole('button', { name: 'Redo Add Piecewise Cell Row' }).click();
+  await page.getByRole('button', { name: 'Redo Edit Piecewise Cell Expression' }).click();
+  await page.getByRole('button', { name: 'Redo Edit Piecewise Cell Condition' }).click();
+
+  await expectResults('10', '20', '25');
+
+  await page.getByRole('button', { name: 'Redo Edit Piecewise Cell Expression' }).click();
+  await page.getByRole('button', { name: 'Redo Edit Piecewise Cell Condition' }).click();
+  await page.getByRole('button', { name: 'Redo Delete Piecewise Cell Row' }).click();
+  await page.getByRole('button', { name: 'Redo Delete Piecewise Cell Row' }).click();
+
+  await expect(page.locator('#redo')).toBeDisabled();
+  await expect(page.locator('#delete-row-3-0')).not.toBeAttached();
+  await expectResults('25', '25', '40');
+});

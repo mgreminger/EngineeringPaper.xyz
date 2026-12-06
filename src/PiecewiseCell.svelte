@@ -1,5 +1,5 @@
 <script lang="ts">
-  import appState from "./stores.svelte";
+  import appState, { storeUndoDiff } from "./stores.svelte";
   import { triggerSaveNeeded, mathCellChanged } from "./stores.svelte";
 
   import { onMount, tick } from "svelte";
@@ -150,6 +150,7 @@
                               ];
     conditionParsingStates = [...conditionParsingStates, getInitialParsingState()];
 
+    storeUndoDiff("Add Piecewise Cell Row");
     triggerSaveNeeded();
     mathCellChanged();
 
@@ -169,6 +170,8 @@
 
     conditionParsingStates = [...conditionParsingStates.slice(0,rowIndex),
                               ...conditionParsingStates.slice(rowIndex+1)];
+
+    storeUndoDiff('Delete Piecewise Cell Row')
 
     await parsePiecewiseStatement();
 
@@ -289,6 +292,7 @@
       update={parseLatex}
       bind:parsingState={parameterParsingState}
       bind:latex={piecewiseCell.parameterLatex}
+      commit={() => storeUndoDiff('Edit Piecewise Cell Parameter')}
     />
     {#if parameterParsingState.parsingError && !parameterParsingState.parsePending}
       <TooltipIcon direction="right" align="end">
@@ -321,6 +325,7 @@
           bind:parsingState={expressionParsingStates[i]}
           bind:this={expressionMathFields[i]}
           bind:latex={piecewiseCell.expressionLatexs[i]}
+          commit={() => storeUndoDiff('Edit Piecewise Cell Expression')}
         />
         {#if expressionParsingStates[i].parsingError && !expressionParsingStates[i].parsePending}
           <TooltipIcon direction="right" align="end">
@@ -355,6 +360,7 @@
             enter={() => handleEnter(i)}
             bind:parsingState={conditionParsingStates[i]}
             bind:latex={piecewiseCell.conditionLatexs[i]}
+            commit={() => storeUndoDiff('Edit Piecewise Cell Condition')}
           />
           {#if conditionParsingStates[i].parsingError && !conditionParsingStates[i].parsePending}
             <TooltipIcon direction="right" align="end">

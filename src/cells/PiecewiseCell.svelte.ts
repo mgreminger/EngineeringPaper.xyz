@@ -25,8 +25,8 @@ export default class PiecewiseCell extends BaseCell {
       type: "piecewise",
       id: this.id,
       parameterLatex: this.parameterLatex,
-      expressionLatexs: this.expressionLatexs,
-      conditionLatexs: this.conditionLatexs
+      expressionLatexs: $state.snapshot(this.expressionLatexs),
+      conditionLatexs: $state.snapshot(this.conditionLatexs)
     };
   }
 
