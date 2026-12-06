@@ -680,7 +680,7 @@
     <TextCheckbox
       bind:checked={plotCell.logY}
       onchange={handleLogScaleChange}
-      title="Use log scale for y asix"
+      title="Use log scale for y axis"
     >
       log y
     </TextCheckbox>

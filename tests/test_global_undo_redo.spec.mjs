@@ -706,3 +706,469 @@ test('Test math cell number format settings undo/redo', async () => {
   content = await page.textContent('#result-value-0');
   expect(content).toBe('3.14159');
 });
+
+test('Test plot cell log scale and aspect ratio undo/redo', async () => {
+  const getPlotState = () => page.locator('#cell-1 .js-plotly-plot').evaluate((el) => ({
+    xType: el._fullLayout.xaxis.type,
+    yType: el._fullLayout.yaxis.type,
+    scaleAnchor: el._fullLayout.yaxis.scaleanchor || false,
+    midX: Math.round(el.data[0]?.x?.[1] * 1e6) / 1e6
+  }));
+
+  const logXCheckbox = page.locator('#cell-1').getByLabel('log x');
+  const logYCheckbox = page.locator('#cell-1').getByLabel('log y');
+  const aspectCheckbox = page.locator('#cell-1').getByLabel('1:1 Ratio');
+
+  await page.locator('#cell-0 >> math-field.editable').type('y=10*x');
+  await page.locator('#add-plot-cell').click();
+  await page.locator('#cell-1 >> math-field.editable').type('y(1<=x<=100) with 3 points =');
+  await page.keyboard.press('Escape');
+
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect(page.locator('g.trace.scatter:visible')).toHaveCount(1);
+
+  await expect(logXCheckbox).not.toBeChecked();
+  await expect(logYCheckbox).not.toBeChecked();
+  await expect(aspectCheckbox).not.toBeChecked();
+  await expect.poll(getPlotState).toEqual({
+    xType: 'linear',
+    yType: 'linear',
+    scaleAnchor: false,
+    midX: 50.5
+  });
+
+  // 1. Enable log x (midX shifts from linear 50.5 to logarithmic 10)
+  await page.locator('#cell-1 >> text=log x').click();
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect(logXCheckbox).toBeChecked();
+  await expect(logYCheckbox).not.toBeChecked();
+  await expect(aspectCheckbox).not.toBeChecked();
+  await expect.poll(getPlotState).toEqual({
+    xType: 'log',
+    yType: 'linear',
+    scaleAnchor: false,
+    midX: 10
+  });
+
+  // 2. Enable log y
+  await page.locator('#cell-1 >> text=log y').click();
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect(logXCheckbox).toBeChecked();
+  await expect(logYCheckbox).toBeChecked();
+  await expect(aspectCheckbox).not.toBeChecked();
+  await expect.poll(getPlotState).toEqual({
+    xType: 'log',
+    yType: 'log',
+    scaleAnchor: false,
+    midX: 10
+  });
+
+  // 3. Enable 1:1 Ratio -> automatically clears both log x and log y
+  await page.locator('#cell-1 >> text=1:1 Ratio').click();
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect(logXCheckbox).not.toBeChecked();
+  await expect(logYCheckbox).not.toBeChecked();
+  await expect(aspectCheckbox).toBeChecked();
+  await expect.poll(getPlotState).toEqual({
+    xType: 'linear',
+    yType: 'linear',
+    scaleAnchor: 'x',
+    midX: 50.5
+  });
+
+  // 4. Enable log y while 1:1 Ratio is active -> automatically clears 1:1 Ratio
+  await page.locator('#cell-1 >> text=log y').click();
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect(logXCheckbox).not.toBeChecked();
+  await expect(logYCheckbox).toBeChecked();
+  await expect(aspectCheckbox).not.toBeChecked();
+  await expect.poll(getPlotState).toEqual({
+    xType: 'linear',
+    yType: 'log',
+    scaleAnchor: false,
+    midX: 50.5
+  });
+
+  // 5. Re-enable 1:1 Ratio (clears log y), then 6. Enable log x (clears 1:1 Ratio)
+  await page.locator('#cell-1 >> text=1:1 Ratio').click();
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect(aspectCheckbox).toBeChecked();
+  await expect(logYCheckbox).not.toBeChecked();
+
+  await page.locator('#cell-1 >> text=log x').click();
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect(logXCheckbox).toBeChecked();
+  await expect(aspectCheckbox).not.toBeChecked();
+  await expect.poll(getPlotState).toEqual({
+    xType: 'log',
+    yType: 'linear',
+    scaleAnchor: false,
+    midX: 10
+  });
+
+  // 7. Disable log x, then 8-9. Toggle 1:1 Ratio on and off when log scales are off
+  await page.locator('#cell-1 >> text=log x').click();
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+
+  await page.locator('#cell-1 >> text=1:1 Ratio').click();
+  await expect(aspectCheckbox).toBeChecked();
+  await expect.poll(getPlotState).toEqual({
+    xType: 'linear',
+    yType: 'linear',
+    scaleAnchor: 'x',
+    midX: 50.5
+  });
+
+  await page.locator('#cell-1 >> text=1:1 Ratio').click();
+  await expect(aspectCheckbox).not.toBeChecked();
+  await expect.poll(getPlotState).toEqual({
+    xType: 'linear',
+    yType: 'linear',
+    scaleAnchor: false,
+    midX: 50.5
+  });
+
+  // Undo all 9 option changes one-by-one
+  await page.getByRole('button', { name: 'Undo Change Plot Aspect Ratio' }).click();
+  await expect(aspectCheckbox).toBeChecked();
+  await expect.poll(getPlotState).toEqual({
+    xType: 'linear',
+    yType: 'linear',
+    scaleAnchor: 'x',
+    midX: 50.5
+  });
+
+  await page.getByRole('button', { name: 'Undo Change Plot Aspect Ratio' }).click();
+  await expect(aspectCheckbox).not.toBeChecked();
+  await expect.poll(getPlotState).toEqual({
+    xType: 'linear',
+    yType: 'linear',
+    scaleAnchor: false,
+    midX: 50.5
+  });
+
+  await page.getByRole('button', { name: 'Undo Change Plot Log Scale' }).click();
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect(logXCheckbox).toBeChecked();
+  await expect.poll(getPlotState).toEqual({
+    xType: 'log',
+    yType: 'linear',
+    scaleAnchor: false,
+    midX: 10
+  });
+
+  // Undoing log x restores 1:1 Ratio
+  await page.getByRole('button', { name: 'Undo Change Plot Log Scale' }).click();
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect(logXCheckbox).not.toBeChecked();
+  await expect(aspectCheckbox).toBeChecked();
+  await expect.poll(getPlotState).toEqual({
+    xType: 'linear',
+    yType: 'linear',
+    scaleAnchor: 'x',
+    midX: 50.5
+  });
+
+  // Undoing 1:1 Ratio restores log y
+  await page.getByRole('button', { name: 'Undo Change Plot Aspect Ratio' }).click();
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect(aspectCheckbox).not.toBeChecked();
+  await expect(logYCheckbox).toBeChecked();
+  await expect.poll(getPlotState).toEqual({
+    xType: 'linear',
+    yType: 'log',
+    scaleAnchor: false,
+    midX: 50.5
+  });
+
+  // Undoing log y restores 1:1 Ratio
+  await page.getByRole('button', { name: 'Undo Change Plot Log Scale' }).click();
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect(logYCheckbox).not.toBeChecked();
+  await expect(aspectCheckbox).toBeChecked();
+  await expect.poll(getPlotState).toEqual({
+    xType: 'linear',
+    yType: 'linear',
+    scaleAnchor: 'x',
+    midX: 50.5
+  });
+
+  // Undoing 1:1 Ratio restores both log x and log y simultaneously
+  await page.getByRole('button', { name: 'Undo Change Plot Aspect Ratio' }).click();
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect(aspectCheckbox).not.toBeChecked();
+  await expect(logXCheckbox).toBeChecked();
+  await expect(logYCheckbox).toBeChecked();
+  await expect.poll(getPlotState).toEqual({
+    xType: 'log',
+    yType: 'log',
+    scaleAnchor: false,
+    midX: 10
+  });
+
+  await page.getByRole('button', { name: 'Undo Change Plot Log Scale' }).click();
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect(logXCheckbox).toBeChecked();
+  await expect(logYCheckbox).not.toBeChecked();
+  await expect.poll(getPlotState).toEqual({
+    xType: 'log',
+    yType: 'linear',
+    scaleAnchor: false,
+    midX: 10
+  });
+
+  await page.getByRole('button', { name: 'Undo Change Plot Log Scale' }).click();
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect(logXCheckbox).not.toBeChecked();
+  await expect(logYCheckbox).not.toBeChecked();
+  await expect(aspectCheckbox).not.toBeChecked();
+  await expect.poll(getPlotState).toEqual({
+    xType: 'linear',
+    yType: 'linear',
+    scaleAnchor: false,
+    midX: 50.5
+  });
+
+  // Redo all 9 option changes and verify key intermediate mutual-exclusion states
+  await page.getByRole('button', { name: 'Redo Change Plot Log Scale' }).click();
+  await page.getByRole('button', { name: 'Redo Change Plot Log Scale' }).click();
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect(logXCheckbox).toBeChecked();
+  await expect(logYCheckbox).toBeChecked();
+
+  await page.getByRole('button', { name: 'Redo Change Plot Aspect Ratio' }).click();
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect(aspectCheckbox).toBeChecked();
+  await expect(logXCheckbox).not.toBeChecked();
+  await expect(logYCheckbox).not.toBeChecked();
+
+  await page.getByRole('button', { name: 'Redo Change Plot Log Scale' }).click();
+  await page.getByRole('button', { name: 'Redo Change Plot Aspect Ratio' }).click();
+  await page.getByRole('button', { name: 'Redo Change Plot Log Scale' }).click();
+  await page.getByRole('button', { name: 'Redo Change Plot Log Scale' }).click();
+  await page.getByRole('button', { name: 'Redo Change Plot Aspect Ratio' }).click();
+  await expect(aspectCheckbox).toBeChecked();
+  await page.getByRole('button', { name: 'Redo Change Plot Aspect Ratio' }).click();
+
+  await expect(page.locator('#redo')).toBeDisabled();
+  await expect(logXCheckbox).not.toBeChecked();
+  await expect(logYCheckbox).not.toBeChecked();
+  await expect(aspectCheckbox).not.toBeChecked();
+  await expect.poll(getPlotState).toEqual({
+    xType: 'linear',
+    yType: 'linear',
+    scaleAnchor: false,
+    midX: 50.5
+  });
+});
+
+test('Test plot cell add button, delete expression, and multi-axis undo/redo', async () => {
+  const getMultiPlotState = () => page.locator('#cell-2 .js-plotly-plot').evaluate((el) => ({
+    traceNames: el.data.map((d) => d.text),
+    firstX0: el.data[0]?.x?.[0],
+    firstY0: el.data[0]?.y?.[0],
+    y1Type: el._fullLayout.yaxis?.type,
+    y2Type: el._fullLayout.yaxis2?.type || null
+  }));
+
+  await page.locator('#cell-0 >> math-field.editable').type('y=x');
+  await page.locator('#cell-0 >> math-field.editable').press('Enter');
+  await page.locator('#cell-1 >> math-field.editable').type('z=1[s]*x');
+  await page.keyboard.press('Escape');
+
+  await page.locator('#add-plot-cell').click();
+  await page.locator('#plot-expression-2-0 math-field.editable').type('y(1[m]<=x<=10[m])=[m]');
+  await page.keyboard.press('Escape');
+
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect(page.locator('g.trace.scatter:visible')).toHaveCount(1);
+  await expect(page.locator('#delete-row-2-0')).not.toBeAttached();
+
+  // Add second plot row via the Add Equation button (instead of Enter)
+  await page.locator('#add-row-2').click();
+  await expect(page.locator('#plot-expression-2-1')).toBeAttached();
+  await expect(page.locator('#delete-row-2-0')).toBeVisible();
+
+  await page.locator('#plot-expression-2-1 math-field.editable').type('z(1[m]<=x<=10[m])=');
+  await page.keyboard.press('Escape');
+
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect(page.locator('g.trace.scatter:visible')).toHaveCount(2);
+  await expect.poll(getMultiPlotState).toEqual({
+    traceNames: ['y', 'z'],
+    firstX0: 1,
+    firstY0: 1,
+    y1Type: 'linear',
+    y2Type: 'linear'
+  });
+
+  // Enable log y and verify both y-axes switch to log
+  await page.locator('#cell-2 >> text=log y').click();
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect.poll(getMultiPlotState).toEqual({
+    traceNames: ['y', 'z'],
+    firstX0: 1,
+    firstY0: 1,
+    y1Type: 'log',
+    y2Type: 'log'
+  });
+
+  // Overwrite first plot expression range and output units
+  await page.locator('#plot-expression-2-0 math-field.editable').click({ clickCount: 3 });
+  await page.locator('#plot-expression-2-0 math-field.editable').type('y(2[m]<=x<=20[m])=[mm]');
+  await page.keyboard.press('Escape');
+
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect.poll(getMultiPlotState).toEqual({
+    traceNames: ['y', 'z'],
+    firstX0: 2,
+    firstY0: 2000,
+    y1Type: 'log',
+    y2Type: 'log'
+  });
+
+  // Delete row 0 so row 1 ('z') shifts into row 0
+  await page.locator('#delete-row-2-0').click();
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect(page.locator('g.trace.scatter:visible')).toHaveCount(1);
+  await expect(page.locator('#delete-row-2-0')).not.toBeAttached();
+  await expect.poll(getMultiPlotState).toEqual({
+    traceNames: ['z'],
+    firstX0: 1,
+    firstY0: 1,
+    y1Type: 'log',
+    y2Type: null
+  });
+
+  // Undo row deletion -> restores 'y' at row 0, 'z' at row 1, and dual log y-axes
+  await page.getByRole('button', { name: 'Undo Delete Plot Expression' }).click();
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect(page.locator('g.trace.scatter:visible')).toHaveCount(2);
+  await expect(page.locator('#delete-row-2-0')).toBeVisible();
+  await expect.poll(getMultiPlotState).toEqual({
+    traceNames: ['y', 'z'],
+    firstX0: 2,
+    firstY0: 2000,
+    y1Type: 'log',
+    y2Type: 'log'
+  });
+
+  // Undo overwriting row 0 -> reverts range to 1..10 [m] and output units to [m]
+  await page.getByRole('button', { name: 'Undo Edit Plot Expression' }).click();
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect.poll(getMultiPlotState).toEqual({
+    traceNames: ['y', 'z'],
+    firstX0: 1,
+    firstY0: 1,
+    y1Type: 'log',
+    y2Type: 'log'
+  });
+
+  // Undo log y -> both y-axes return to linear
+  await page.getByRole('button', { name: 'Undo Change Plot Log Scale' }).click();
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect.poll(getMultiPlotState).toEqual({
+    traceNames: ['y', 'z'],
+    firstX0: 1,
+    firstY0: 1,
+    y1Type: 'linear',
+    y2Type: 'linear'
+  });
+
+  // Undo editing row 1 -> empty second row causes syntax error and hides traces
+  await page.getByRole('button', { name: 'Undo Edit Plot Expression' }).click();
+  await page.waitForSelector('button:has-text("This field must contain a function query with an input parameter range using the format y(-10 ≤ x ≤ 10)=")');
+  await expect(page.locator('g.trace.scatter:visible')).toHaveCount(0);
+
+  // Undo adding row 1 via #add-row-2 -> restores single valid trace
+  await page.getByRole('button', { name: 'Undo Add Plot Expression' }).click();
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect(page.locator('#plot-expression-2-1')).not.toBeAttached();
+  await expect(page.locator('#delete-row-2-0')).not.toBeAttached();
+  await expect(page.locator('g.trace.scatter:visible')).toHaveCount(1);
+
+  // Undo remaining plot and math cell steps back to blank sheet
+  await page.getByRole('button', { name: 'Undo Edit Plot Expression' }).click();
+  await page.waitForSelector('button:has-text("This field must contain a function query with an input parameter range using the format y(-10 ≤ x ≤ 10)=")');
+  await page.getByRole('button', { name: 'Undo Insert Plot Cell' }).click();
+  await expect(page.locator('#cell-2')).not.toBeAttached();
+
+  await page.getByRole('button', { name: 'Undo Edit Math Cell' }).click();
+  await page.getByRole('button', { name: 'Undo Insert Math Cell' }).click();
+  await page.getByRole('button', { name: 'Undo Edit Math Cell' }).click();
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect(page.locator('#save-sheet ~ div.dot')).not.toBeVisible();
+
+  // Redo everything back to the deleted-row state
+  await page.getByRole('button', { name: 'Redo Edit Math Cell' }).click();
+  await page.getByRole('button', { name: 'Redo Insert Math Cell' }).click();
+  await page.getByRole('button', { name: 'Redo Edit Math Cell' }).click();
+  await page.getByRole('button', { name: 'Redo Insert Plot Cell' }).click();
+  await page.getByRole('button', { name: 'Redo Edit Plot Expression' }).click();
+  await page.getByRole('button', { name: 'Redo Add Plot Expression' }).click();
+  await page.getByRole('button', { name: 'Redo Edit Plot Expression' }).click();
+  await page.getByRole('button', { name: 'Redo Change Plot Log Scale' }).click();
+  await page.getByRole('button', { name: 'Redo Edit Plot Expression' }).click();
+  await page.getByRole('button', { name: 'Redo Delete Plot Expression' }).click();
+
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect(page.locator('#redo')).toBeDisabled();
+  await expect(page.locator('g.trace.scatter:visible')).toHaveCount(1);
+  await expect.poll(getMultiPlotState).toEqual({
+    traceNames: ['z'],
+    firstX0: 1,
+    firstY0: 1,
+    y1Type: 'log',
+    y2Type: null
+  });
+});
+
+test('Test plot cell log x non-positive limit warning undo/redo', async () => {
+  const negLogWarning = page.locator(
+    '#plot-expression-1-0 >> text=Lower and/or upper limit less than or equal to zero'
+  );
+
+  await page.locator('#cell-0 >> math-field.editable').type('y=x');
+  await page.locator('#add-plot-cell').click();
+  await page.locator('#plot-expression-1-0 math-field.editable').type('y(0<=x<=100)=');
+  await page.keyboard.press('Escape');
+
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect(page.locator('#cell-1 svg.error')).not.toBeVisible();
+
+  // Enabling log x with lower limit 0 triggers negLogLimit warning
+  await page.locator('#cell-1 >> text=log x').click();
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect(negLogWarning).toBeAttached();
+  await expect(page.locator('#cell-1 svg.error')).toBeVisible();
+
+  // Updating lower limit to 1 clears the warning while keeping log x active
+  await page.locator('#plot-expression-1-0 math-field.editable').click({ clickCount: 3 });
+  await page.locator('#plot-expression-1-0 math-field.editable').type('y(1<=x<=100)=');
+  await page.keyboard.press('Escape');
+
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect(page.locator('#cell-1 svg.error')).not.toBeVisible();
+
+  // Undo expression edit -> lower limit returns to 0 and warning reappears
+  await page.getByRole('button', { name: 'Undo Edit Plot Expression' }).click();
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect(negLogWarning).toBeAttached();
+  await expect(page.locator('#cell-1 svg.error')).toBeVisible();
+
+  // Undo log x -> warning clears on linear scale
+  await page.getByRole('button', { name: 'Undo Change Plot Log Scale' }).click();
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect(page.locator('#cell-1 svg.error')).not.toBeVisible();
+
+  // Redo log x -> warning reappears
+  await page.getByRole('button', { name: 'Redo Change Plot Log Scale' }).click();
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect(negLogWarning).toBeAttached();
+
+  // Redo expression edit -> warning clears again
+  await page.getByRole('button', { name: 'Redo Edit Plot Expression' }).click();
+  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await expect(page.locator('#redo')).toBeDisabled();
+  await expect(page.locator('#cell-1 svg.error')).not.toBeVisible();
+});
