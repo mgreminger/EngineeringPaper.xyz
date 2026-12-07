@@ -916,7 +916,7 @@ test('Test csv export and reload', async () => {
     await fileChooser.setFiles('./tests/spreadsheets/headers_no_units.xlsx');
   });
 
-  await page.getByRole('button', { name: 'Import Spreadsheet' }).click();
+  await page.getByRole('button', { name: 'Import Spreadsheet', exact: true }).click();
 
   await page.waitForSelector('text=Importing spreadsheet from file', {state: 'detached'});
   
@@ -945,7 +945,7 @@ test('Test csv export and reload', async () => {
     await fileChooser.setFiles(await download.path());
   });
 
-  await page.getByRole('button', { name: 'Import Spreadsheet' }).click();
+  await page.getByRole('button', { name: 'Import Spreadsheet', exact: true }).click();
 
   await page.waitForSelector('text=Importing spreadsheet from file', {state: 'detached'});
 

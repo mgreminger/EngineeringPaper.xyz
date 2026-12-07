@@ -1,5 +1,5 @@
 <script lang="ts">
-  import appState, { dataTableToSelectorTable, mathCellChanged, triggerSaveNeeded } from "./stores.svelte";
+  import appState, { dataTableToSelectorTable, mathCellChanged, storeUndoDiff, triggerSaveNeeded } from "./stores.svelte";
 
   import { isFiniteImagResult, type Result,
            type MatrixResult, isDataTableResult} from "./resultTypes";
@@ -180,8 +180,7 @@
     return columnParsePendingCount > 0 ||
            dataTableCell.columnIds.some(id => parameterParsingStates[id]?.parsePending ?? false) ||
            dataTableCell.columnIds.some(id => parameterUnitParsingStates[id]?.parsePending ?? false) ||
-           nameParsingStates.some(value => value.parsePending)
-           inColumnParseDebouncer;
+           nameParsingStates.some(value => value.parsePending) || inColumnParseDebouncer;
   });
 
   let cellStatements: CellStatements = $derived.by(() => {
@@ -269,12 +268,14 @@
 
   async function addRow() {
     dataTableCell.addRow();
+    storeUndoDiff('Add Data Table Row');
     await tick();
     triggerSaveNeeded();
   }
 
   function addColumn() {
     dataTableCell.addColumn();
+    storeUndoDiff('Add Data Table Column');
     triggerSaveNeeded();
     appState.resultsInvalid = true;
     mathCellChanged();
@@ -283,6 +284,7 @@
   async function deleteRow(rowIndex: number) {
     appState.resultsInvalid = true;
     dataTableCell.deleteRow(rowIndex);
+    storeUndoDiff('Delete Data Table Row');
     triggerSaveNeeded(true);
     for (let i = 0; i < dataTableCell.columnData.length; i++) {
       await debounceParseColumn(dataTableCell.columnIds[i]);
@@ -292,12 +294,14 @@
 
   function deleteEmptyRows() {
     dataTableCell.deleteEmptyRows();
+    storeUndoDiff('Delete Data Table Empty Rows');
     triggerSaveNeeded();
   }
 
   async function deleteColumn(colIndex: number) {
     dataTableCell.deleteColumn(colIndex);
-    fixInterpolationCols();
+    setInterpolationFunctions();
+    storeUndoDiff('Delete Data Table Column');
     appState.resultsInvalid = true;
     triggerSaveNeeded(true);
     mathCellChanged();
@@ -503,7 +507,7 @@
 
     dataTableCell.addInterpolationDefinition(type, input, output);
 
-    appState.cells[index] = appState.cells[index];
+    storeUndoDiff(`Add Data Table ${type === "polyfit" ? "Polyfit" : "Interpolation" } Function`);
     triggerSaveNeeded();
     mathCellChanged();
   }
@@ -517,18 +521,21 @@
 
   function handleInputOutputChange(defIndex: number) {
     setInterpolationFunctions();
+    storeUndoDiff('Change Data Table Polyfit/Interpolation Input/Output');
     triggerSaveNeeded();
     mathCellChanged();
   }
 
   function handlePolyOrderChange(defIndex: number) {
     setInterpolationFunctions();
+    storeUndoDiff('Change Data Table Polynomial Fit Order');
     triggerSaveNeeded();
     mathCellChanged();
   }
 
   function handleNumInputsChange(defIndex: number) {
     setInterpolationFunctions();
+    storeUndoDiff('Change Data Table Polyfit/Interpolation Number of Inputs');
     triggerSaveNeeded();
     mathCellChanged();
   }
@@ -537,6 +544,7 @@
     dataTableCell.deleteInterpolationDefinition(defIndex);
     nameParsingStates = [...nameParsingStates.slice(0,defIndex), ...nameParsingStates.slice(defIndex+1)];
     setInterpolationFunctions();
+    storeUndoDiff('Delete Data Table Function Polyfit/Interpolation')
     triggerSaveNeeded();
     mathCellChanged();
   }
@@ -578,6 +586,7 @@
   function convertToSelectorTable() {
     dataTableCell.padColumns();
     dataTableToSelectorTable(index, dataTableCell.serialize(columnIsOutput, columnOutputUnits));
+    storeUndoDiff('Convert Data Table to Selector Table');
     triggerSaveNeeded();
     mathCellChanged(); 
   }
@@ -1052,6 +1061,8 @@
     parserIds = Object.fromEntries(dataTableCell.columnIds.map(id => [id, appState.nextParserId++]));
     columnStatements = Object.fromEntries(dataTableCell.columnIds.map(id => [id, null]));
     nameParsingStates = [];
+
+    storeUndoDiff('Import Spreadsheet to Data Table');
   }
 
   function fixInterpolationCols() {
@@ -1235,7 +1246,7 @@
     <IconButton
       title="Show Row Labels"
       id={`show-row-labels-${index}`}
-      click={() => dataTableCell.showDescriptions = true}
+      click={() => {dataTableCell.showDescriptions = true; storeUndoDiff('Show Data Table Row Labels'); triggerSaveNeeded();}}
     >
       <AddComment />
     </IconButton>
@@ -1243,7 +1254,7 @@
     <IconButton
       title="Hide Row Labels"
       id={`hide-row-labels-${index}`}
-      click={() => dataTableCell.showDescriptions = false}
+      click={() => {dataTableCell.showDescriptions = false; storeUndoDiff('Hide Data Table Row Labels'); triggerSaveNeeded();}}
     >
       <ChatOff />
     </IconButton>
@@ -1299,6 +1310,7 @@
           id="descriptions-header-input-{index}"
           bind:textContent={dataTableCell.descriptionsHeader} 
           input={handleDescUpdate}
+          commit={() => storeUndoDiff('Edit Data Table Row Labels Header')}
         >
         </DataTableInput>
       </div>
@@ -1322,6 +1334,7 @@
             cellNum: j,
             colId: colId
           }}
+          commit={() => storeUndoDiff('Edit Data Table Column Expression')}
         />
         {#if parameterParsingStates[colId]?.parsingError}
           {#if !parameterParsingStates[colId]?.parsePending}
@@ -1374,7 +1387,7 @@
             <IconButton
               title="Edit Column Number Format"
               statusDotTitle="Edit Column Number Format (Modified)"
-              id={`number-format-${index}`}
+              id={`number-format-${index}-${j}`}
               click={() => handleUpdateNumberFormat(j)}
               statusDot={Boolean(dataTableCell.columnFormatOptions[j])}
             >
@@ -1388,6 +1401,7 @@
             bind:latex={dataTableCell.parameterUnitLatexs[j]}
             update={() => parseUnitField(j)}
             bind:parsingState={parameterUnitParsingStates[colId]}
+            commit={() => storeUndoDiff('Edit Data Table Column Units')}
           />
           
           {#if parameterUnitParsingStates[colId]?.parsingError }
@@ -1439,6 +1453,7 @@
                   update={() => parseInterpolationDefNameField(i)}
                   bind:parsingState={nameParsingStates[i]}
                   bind:this={nameLatexElement[i]}
+                  commit={() => storeUndoDiff(`Edit Data Table ${def.type === "polyfit" ? "Polyfit" : "Interpolation"} Function Name`)}
                 />
                 {#if nameParsingStates[i]?.parsingError}
                   {#if !nameParsingStates[i]?.parsePending}
@@ -1549,6 +1564,7 @@
             id={`descriptions-input-${index}-${i}`}
             bind:textContent={dataTableCell.descriptions[i]} 
             input={handleDescUpdate}
+            commit={() => storeUndoDiff('Edit Data Table Row Label')}
           >
           </DataTableInput>
         </div>
@@ -1575,6 +1591,7 @@
               bind:textContent={dataTableCell.columnData[j][i]} 
               input={() => parseDataField(j)}
               error={nonNumeric}
+              commit={() => storeUndoDiff('Edit Data Table Entry')}
             >
             </DataTableInput>
             {#if nonNumeric}

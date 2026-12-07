@@ -303,6 +303,11 @@ export async function applySheetObject(sheet: Sheet, fromUndoRedo = false) {
 
   appState.title = sheet.title;
   BaseCell.nextId = sheet.nextId;
+
+  DataTableCell.nextParameterId = 1;
+  DataTableCell.nextInterpolationDefId = 1;
+  DataTableCell.nextPolyfitDefId = 1;
+
   appState.sheetId = sheet.sheetId;
   // old documents in database will not have the insertedSheets property
   appState.insertedSheets = sheet.insertedSheets ?? [];
@@ -399,6 +404,7 @@ export function storeUndoDiff(description: string) {
       unchangedUndoLength--;
     }
 
+    console.log('storeUndoDiff()...');
     console.log(`appState.past.length=${past.length}`);
     future = []; 
     lastSnapshot = currentSnapshot;
@@ -429,6 +435,7 @@ export async function undo() {
     await applySheetObject(currentState, true);
     await tick();
 
+    console.log('undo()...');
     console.log(`appState.past.length=${past.length}`);
 
     updateUndoState();
@@ -462,6 +469,7 @@ export async function redo() {
     await applySheetObject(currentState, true);
     await tick();
 
+    console.log('redo()...');
     console.log(`appState.past.length=${past.length}`);
 
     updateUndoState();

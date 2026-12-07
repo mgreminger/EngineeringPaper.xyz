@@ -8,6 +8,7 @@
     error?: boolean;
     enter?: () => void;
     input: FormEventHandler<HTMLDivElement>;
+    commit?: () => void;
   }
 
   let {
@@ -15,13 +16,41 @@
     textContent = $bindable(),
     error = false,
     enter,
-    input
+    input,
+    commit
   }: Props = $props();
+
+  let lastKnownText = textContent;
+  let isDirty = false;
+
+  $effect(() => {
+    if (textContent !== lastKnownText) {
+      isDirty = false;
+      lastKnownText = textContent;
+    }
+  });
+
+  const handleInput: FormEventHandler<HTMLDivElement> = (e) => {
+    isDirty = true;
+    lastKnownText = e.currentTarget.textContent ?? "";
+    input(e);
+  };
 
   function handleKeyDown(e: KeyboardEvent) {
     if (e.key == 'Enter' && !e.shiftKey && !e[appState.modifierKey]) {
       e.preventDefault();
-      enter();
+      if (isDirty) {
+        isDirty = false;
+        commit?.();
+      }
+      enter?.();
+    }
+  }
+
+  function handleFocusOut(e: FocusEvent) {
+    if (isDirty && (e.currentTarget as HTMLDivElement).isConnected) {
+      isDirty = false;
+      commit?.();
     }
   }
 </script>
@@ -59,8 +88,9 @@
   class:error
   contenteditable="true"
   onkeydown={handleKeyDown}
+  onfocusout={handleFocusOut}
   id={id}
   bind:textContent
-  oninput={input}
+  oninput={handleInput}
 >
 </div>
