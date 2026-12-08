@@ -1468,3 +1468,441 @@ test('Test piecewise cell undo/redo', async () => {
   await expect(page.locator('#delete-row-3-0')).not.toBeAttached();
   await expectResults('25', '25', '40');
 });
+
+test('Test data table entries, rows, columns, labels, and calculated column undo/redo', async () => {
+  await page.locator('#cell-0 >> math-field.editable').type('X=');
+  await page.locator('#cell-0 >> math-field.editable').press('Enter');
+  await page.locator('#cell-1 >> math-field.editable').type('Y=');
+  await page.keyboard.press('Escape');
+
+  await page.locator('#add-data-table-cell').click();
+
+  // Populate 2 rows of first column
+  await page.locator('#data-table-input-2-0-0').type('2');
+  await page.keyboard.press('Tab');
+  await page.locator('#data-table-input-2-1-0').click();
+  await page.locator('#data-table-input-2-1-0').type('5');
+  await page.keyboard.press('Tab');
+
+  // Rename Col 0 to X with [m] units, and make Col 1 a calculated column in [mm]
+  await page.locator('#parameter-name-2-0 math-field.editable').click({ clickCount: 3 });
+  await page.locator('#parameter-name-2-0 math-field.editable').type('X');
+  await page.keyboard.press('Escape');
+
+  await page.locator('#parameter-units-2-0 math-field.editable').type('[m]');
+  await page.keyboard.press('Escape');
+
+  await page.locator('#parameter-name-2-1 math-field.editable').click({ clickCount: 3 });
+  await page.locator('#parameter-name-2-1 math-field.editable').type('Y=2*X=[mm]');
+  await page.keyboard.press('Escape');
+
+  await expect(page.locator('#result-value-0')).toHaveText(
+    String.raw`\begin{bmatrix} 2\left\lbrack m\right\rbrack  \\ 5\left\lbrack m\right\rbrack  \end{bmatrix}`
+  );
+  await expect(page.locator('#result-value-1')).toHaveText(
+    String.raw`\begin{bmatrix} 4\left\lbrack m\right\rbrack  \\ 10\left\lbrack m\right\rbrack  \end{bmatrix}`
+  );
+  await expect(page.locator('#grid-cell-2-0-1')).toHaveText('4000');
+  await expect(page.locator('#grid-cell-2-1-1')).toHaveText('10000');
+
+  // Add and delete a column
+  await page.locator('#add-col-2').click();
+  await expect(page.locator('#parameter-name-2-2')).toBeVisible();
+  await page.locator('#delete-col-2-2').click();
+  await expect(page.locator('#parameter-name-2-2')).not.toBeAttached();
+
+  // Add two rows, populate only the first new row, delete trailing blank row, then delete row 0
+  await page.locator('#add-row-2').click();
+  await page.locator('#add-row-2').click();
+  await page.locator('#data-table-input-2-2-0').click();
+  await page.locator('#data-table-input-2-2-0').type('8');
+  await page.keyboard.press('Tab');
+
+  await expect(page.locator('#grid-cell-2-2-1')).toHaveText('16000');
+  await expect(page.locator('#data-table-input-2-3-0')).toBeAttached();
+
+  await page.locator('#delete-blank-rows-2').click();
+  await expect(page.locator('#data-table-input-2-3-0')).not.toBeAttached();
+
+  await page.locator('#delete-row-2-0').click();
+  await expect(page.locator('#result-value-0')).toHaveText(
+    String.raw`\begin{bmatrix} 5\left\lbrack m\right\rbrack  \\ 8\left\lbrack m\right\rbrack  \end{bmatrix}`
+  );
+  await expect(page.locator('#grid-cell-2-0-1')).toHaveText('10000');
+
+  // Show row labels, edit header and row 0 label, then hide row labels
+  await page.locator('#show-row-labels-2').click();
+  await expect(page.locator('#descriptions-header-input-2')).toHaveText('Row Labels');
+
+  await page.locator('#descriptions-header-input-2').fill('Trial');
+  await page.keyboard.press('Tab');
+
+  await page.locator('#descriptions-input-2-0').fill('Run 1');
+  await page.keyboard.press('Tab');
+
+  await page.locator('#hide-row-labels-2').click();
+  await expect(page.locator('#descriptions-header-input-2')).not.toBeAttached();
+
+  // Undo step-by-step
+  await page.getByRole('button', { name: 'Undo Hide Data Table Row Labels' }).click();
+  await expect(page.locator('#descriptions-header-input-2')).toHaveText('Trial');
+  await expect(page.locator('#descriptions-input-2-0')).toHaveText('Run 1');
+
+  await page.getByRole('button', { name: 'Undo Edit Data Table Row Label' }).click();
+  await expect(page.locator('#descriptions-input-2-0')).toHaveText('');
+
+  await page.getByRole('button', { name: 'Undo Edit Data Table Row Labels Header' }).click();
+  await expect(page.locator('#descriptions-header-input-2')).toHaveText('Row Labels');
+
+  await page.getByRole('button', { name: 'Undo Show Data Table Row Labels' }).click();
+  await expect(page.locator('#descriptions-header-input-2')).not.toBeAttached();
+
+  await page.getByRole('button', { name: 'Undo Delete Data Table Row' }).click();
+  await expect(page.locator('#result-value-0')).toHaveText(
+    String.raw`\begin{bmatrix} 2\left\lbrack m\right\rbrack  \\ 5\left\lbrack m\right\rbrack  \\ 8\left\lbrack m\right\rbrack  \end{bmatrix}`
+  );
+
+  await page.getByRole('button', { name: 'Undo Delete Data Table Empty Rows' }).click();
+  await expect(page.locator('#data-table-input-2-3-0')).toBeAttached();
+
+  await page.getByRole('button', { name: 'Undo Edit Data Table Entry' }).click();
+  await expect(page.locator('#result-value-0')).toHaveText(
+    String.raw`\begin{bmatrix} 2\left\lbrack m\right\rbrack  \\ 5\left\lbrack m\right\rbrack  \end{bmatrix}`
+  );
+
+  await page.getByRole('button', { name: 'Undo Add Data Table Row' }).click();
+  await expect(page.locator('#data-table-input-2-3-0')).not.toBeAttached();
+
+  await page.getByRole('button', { name: 'Undo Add Data Table Row' }).click();
+  await expect(page.locator('#data-table-input-2-2-0')).not.toBeAttached();
+
+  await page.getByRole('button', { name: 'Undo Delete Data Table Column' }).click();
+  await expect(page.locator('#parameter-name-2-2')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Undo Add Data Table Column' }).click();
+  await expect(page.locator('#parameter-name-2-2')).not.toBeAttached();
+
+  await page.getByRole('button', { name: 'Undo Edit Data Table Column Expression' }).click();
+  await expect(page.locator('#result-value-1')).toHaveText('Y');
+
+  await page.getByRole('button', { name: 'Undo Edit Data Table Column Units' }).click();
+  await expect(page.locator('#result-value-0')).toHaveText(
+    String.raw`\begin{bmatrix} 2 \\ 5 \end{bmatrix}`
+  );
+
+  await page.getByRole('button', { name: 'Undo Edit Data Table Column Expression' }).click();
+  await expect(page.locator('#result-value-0')).toHaveText('X');
+
+  await page.getByRole('button', { name: 'Undo Edit Data Table Entry' }).click();
+  await expect(page.locator('#data-table-input-2-1-0')).toHaveText('');
+
+  await page.getByRole('button', { name: 'Undo Edit Data Table Entry' }).click();
+  await expect(page.locator('#data-table-input-2-0-0')).toHaveText('');
+
+  await page.getByRole('button', { name: 'Undo Insert Data Table Cell' }).click();
+  await expect(page.locator('#cell-2')).not.toBeAttached();
+
+  // Redo all data table edits back to final state
+  await page.getByRole('button', { name: 'Redo Insert Data Table Cell' }).click();
+  await page.getByRole('button', { name: 'Redo Edit Data Table Entry' }).click();
+  await page.getByRole('button', { name: 'Redo Edit Data Table Entry' }).click();
+  await page.getByRole('button', { name: 'Redo Edit Data Table Column Expression' }).click();
+  await page.getByRole('button', { name: 'Redo Edit Data Table Column Units' }).click();
+  await page.getByRole('button', { name: 'Redo Edit Data Table Column Expression' }).click();
+  await page.getByRole('button', { name: 'Redo Add Data Table Column' }).click();
+  await page.getByRole('button', { name: 'Redo Delete Data Table Column' }).click();
+  await page.getByRole('button', { name: 'Redo Add Data Table Row' }).click();
+  await page.getByRole('button', { name: 'Redo Add Data Table Row' }).click();
+  await page.getByRole('button', { name: 'Redo Edit Data Table Entry' }).click();
+  await page.getByRole('button', { name: 'Redo Delete Data Table Empty Rows' }).click();
+  await page.getByRole('button', { name: 'Redo Delete Data Table Row' }).click();
+  await page.getByRole('button', { name: 'Redo Show Data Table Row Labels' }).click();
+  await page.getByRole('button', { name: 'Redo Edit Data Table Row Labels Header' }).click();
+  await page.getByRole('button', { name: 'Redo Edit Data Table Row Label' }).click();
+  await page.getByRole('button', { name: 'Redo Hide Data Table Row Labels' }).click();
+
+  await expect(page.locator('#redo')).toBeDisabled();
+  await expect(page.locator('#descriptions-header-input-2')).not.toBeAttached();
+  await expect(page.locator('#result-value-0')).toHaveText(
+    String.raw`\begin{bmatrix} 5\left\lbrack m\right\rbrack  \\ 8\left\lbrack m\right\rbrack  \end{bmatrix}`
+  );
+  await expect(page.locator('#grid-cell-2-0-1')).toHaveText('10000');
+});
+
+test('Test data table interpolation and polyfit undo/redo', async () => {
+  const pollNumericResult = (cellIndex) =>
+    expect.poll(async () => {
+      const text = await page
+        .locator(`#result-value-${cellIndex}`)
+        .evaluateAll((els) => els[0]?.textContent ?? '');
+      return parseLatexFloat(text);
+    });
+
+  // Cell 0: 1D interp query, Cell 1: 2D interp query, Cell 2: 1D polyfit query
+  await page.locator('#cell-0 >> math-field.editable').type('FnA(1.5)=');
+  await page.locator('#add-math-cell').click();
+
+  await page.locator('#cell-1 >> math-field.editable').type('FnB(2.5,7.5)=');
+  await page.locator('#add-math-cell').click();
+
+  await page.locator('#cell-2 >> math-field.editable').type('FnC(2)=');
+  await page.keyboard.press('Escape');
+
+  await page.locator('#add-data-table-cell').click();
+  await page.locator('#add-col-3').click();
+  await page.locator('#add-row-3').click();
+  await page.locator('#add-row-3').click();
+
+  // 4 convex points satisfying Col2 = Col1^2 and Col3 = Col1 + Col2:
+  // (1, 1, 2), (2, 4, 6), (3, 9, 12), (4, 16, 20)
+  const rows = [
+    ['1', '1', '2'],
+    ['2', '4', '6'],
+    ['3', '9', '12'],
+    ['4', '16', '20']
+  ];
+  for (let i = 0; i < rows.length; i++) {
+    for (let j = 0; j < rows[i].length; j++) {
+      await page.locator(`#data-table-input-3-${i}-${j}`).click();
+      await page.locator(`#data-table-input-3-${i}-${j}`).type(rows[i][j]);
+    }
+  }
+  await page.keyboard.press('Tab');
+  await page.waitForSelector('div.status-footer', { state: 'detached' });
+
+  // 1. Add 1D Interpolation and 2. Rename Interp1 -> FnA (Col1 -> Col2 at 1.5 = 2.5)
+  await page.getByRole('button', { name: 'Add Interpolation' }).click();
+  await page.locator('#interpolation-name-3-0 math-field.editable').click({ clickCount: 3 });
+  await page.locator('#interpolation-name-3-0 math-field.editable').type('FnA');
+  await page.keyboard.press('Escape');
+
+  await pollNumericResult(0).toBeCloseTo(2.5, precision);
+
+  // 3. Switch FnA output to Col3 (Col1 -> Col3 at 1.5 = 4)
+  await page.locator('#output-radio-3-0-2').click();
+  await pollNumericResult(0).toBeCloseTo(4, precision);
+
+  // 4. Add second Interpolation, 5. Change Inputs to 2 first (auto-selects (Col1, Col2) -> Col3),
+  // and 6. Rename Interp2 -> FnB so FnB(2.5, 7.5) never sees a 1-input definition
+  await page.getByRole('button', { name: 'Add Interpolation' }).click();
+  const def1Inputs = page.locator('#interpolation-name-3-1').getByLabel('Inputs:');
+  await def1Inputs.fill('2');
+  await def1Inputs.press('Tab');
+
+  await page.locator('#interpolation-name-3-1 math-field.editable').click({ clickCount: 3 });
+  await page.locator('#interpolation-name-3-1 math-field.editable').type('FnB');
+  await page.keyboard.press('Escape');
+
+  await pollNumericResult(1).toBeCloseTo(10, precision);
+
+  // 7. Add Polyfit and 8. Rename Polyfit1 -> FnC (Order 1 linear fit 5x - 5 at x=2 is 5)
+  await page.getByRole('button', { name: 'Add Polyfit' }).click();
+  await page.locator('#interpolation-name-3-2 math-field.editable').click({ clickCount: 3 });
+  await page.locator('#interpolation-name-3-2 math-field.editable').type('FnC');
+  await page.keyboard.press('Escape');
+
+  await pollNumericResult(2).toBeCloseTo(5, precision);
+
+  // 9. Change Polyfit Order from 1 to 2 (exact quadratic fit x^2 at x=2 is 4)
+  const def2Order = page.locator('#interpolation-name-3-2').getByLabel('Order:');
+  await def2Order.fill('2');
+  await def2Order.press('Tab');
+  await pollNumericResult(2).toBeCloseTo(4, precision);
+
+  // 10. Delete Polyfit (FnC) and 11. Delete 2D Interpolation (FnB)
+  await page.locator('#delete-interpolation-row-3-2').click();
+  await expect(page.locator('#interpolation-name-3-2')).not.toBeAttached();
+
+  await page.locator('#delete-interpolation-row-3-1').click();
+  await expect(page.locator('#interpolation-name-3-1')).not.toBeAttached();
+
+  // 12. Delete Col3 -> FnA automatically falls back from Col3 to Col2 (FnA(1.5) = 2.5)
+  await page.locator('#delete-col-3-2').click();
+  await pollNumericResult(0).toBeCloseTo(2.5, precision);
+
+  // Undo all 12 operations step-by-step
+  await page.getByRole('button', { name: 'Undo Delete Data Table Column' }).click();
+  await pollNumericResult(0).toBeCloseTo(4, precision);
+
+  await page.getByRole('button', { name: 'Undo Delete Data Table Function Polyfit/Interpolation' }).click();
+  await expect(page.locator('#interpolation-name-3-1')).toBeVisible();
+  await pollNumericResult(1).toBeCloseTo(10, precision);
+
+  await page.getByRole('button', { name: 'Undo Delete Data Table Function Polyfit/Interpolation' }).click();
+  await expect(page.locator('#interpolation-name-3-2')).toBeVisible();
+  await pollNumericResult(2).toBeCloseTo(4, precision);
+
+  await page.getByRole('button', { name: 'Undo Change Data Table Polynomial Fit Order' }).click();
+  await pollNumericResult(2).toBeCloseTo(5, precision);
+
+  await page.getByRole('button', { name: 'Undo Edit Data Table Polyfit Function Name' }).click();
+  await expect(page.locator('#result-value-2')).toContainText('FnC');
+
+  await page.getByRole('button', { name: 'Undo Add Data Table Polyfit Function' }).click();
+  await expect(page.locator('#interpolation-name-3-2')).not.toBeAttached();
+
+  await page.getByRole('button', { name: 'Undo Edit Data Table Interpolation Function Name' }).click();
+  await expect(page.locator('#result-value-1')).toContainText('FnB');
+
+  await page.getByRole('button', { name: 'Undo Change Data Table Polyfit/Interpolation Number of Inputs' }).click();
+  await expect(def1Inputs).toHaveValue('1');
+
+  await page.getByRole('button', { name: 'Undo Add Data Table Interpolation Function' }).click();
+  await expect(page.locator('#interpolation-name-3-1')).not.toBeAttached();
+
+  await page.getByRole('button', { name: 'Undo Change Data Table Polyfit/Interpolation Input/Output' }).click();
+  await pollNumericResult(0).toBeCloseTo(2.5, precision);
+
+  await page.getByRole('button', { name: 'Undo Edit Data Table Interpolation Function Name' }).click();
+  await expect(page.locator('#result-value-0')).toContainText('FnA');
+
+  await page.getByRole('button', { name: 'Undo Add Data Table Interpolation Function' }).click();
+  await expect(page.locator('#interpolation-name-3-0')).not.toBeAttached();
+
+  // Redo all 12 operations
+  await page.getByRole('button', { name: 'Redo Add Data Table Interpolation Function' }).click();
+  await page.getByRole('button', { name: 'Redo Edit Data Table Interpolation Function Name' }).click();
+  await pollNumericResult(0).toBeCloseTo(2.5, precision);
+
+  await page.getByRole('button', { name: 'Redo Change Data Table Polyfit/Interpolation Input/Output' }).click();
+  await pollNumericResult(0).toBeCloseTo(4, precision);
+
+  await page.getByRole('button', { name: 'Redo Add Data Table Interpolation Function' }).click();
+  await page.getByRole('button', { name: 'Redo Change Data Table Polyfit/Interpolation Number of Inputs' }).click();
+  await expect(def1Inputs).toHaveValue('2');
+
+  await page.getByRole('button', { name: 'Redo Edit Data Table Interpolation Function Name' }).click();
+  await pollNumericResult(1).toBeCloseTo(10, precision);
+
+  await page.getByRole('button', { name: 'Redo Add Data Table Polyfit Function' }).click();
+  await page.getByRole('button', { name: 'Redo Edit Data Table Polyfit Function Name' }).click();
+  await pollNumericResult(2).toBeCloseTo(5, precision);
+
+  await page.getByRole('button', { name: 'Redo Change Data Table Polynomial Fit Order' }).click();
+  await pollNumericResult(2).toBeCloseTo(4, precision);
+
+  await page.getByRole('button', { name: 'Redo Delete Data Table Function Polyfit/Interpolation' }).click();
+  await expect(page.locator('#interpolation-name-3-2')).not.toBeAttached();
+
+  await page.getByRole('button', { name: 'Redo Delete Data Table Function Polyfit/Interpolation' }).click();
+  await expect(page.locator('#interpolation-name-3-1')).not.toBeAttached();
+
+  await page.getByRole('button', { name: 'Redo Delete Data Table Column' }).click();
+  await expect(page.locator('#redo')).toBeDisabled();
+  await pollNumericResult(0).toBeCloseTo(2.5, precision);
+});
+
+test('Test data table spreadsheet import and selector table conversion undo/redo', async () => {
+  const distVectorLatex = String.raw`\begin{bmatrix} 1\left\lbrack m\right\rbrack  \\ 2\left\lbrack m\right\rbrack  \\ 3\left\lbrack m\right\rbrack  \\ 4\left\lbrack m\right\rbrack  \end{bmatrix}`;
+
+  await page.locator('#cell-0 >> math-field.editable').type('Dist=');
+  await page.locator('#add-math-cell').click();
+  await page.locator('#cell-1 >> math-field.editable').type('Time=');
+  await page.keyboard.press('Escape');
+
+  await page.locator('#add-data-table-cell').click();
+
+  // 1. Import spreadsheet into Data Table
+  page.once('filechooser', async (fileChooser) => {
+    await fileChooser.setFiles('./tests/spreadsheets/data_table_to_selector_table.ods');
+  });
+  await page.getByRole('button', { name: 'Import Spreadsheet' }).click();
+  await page.waitForSelector('text=Importing spreadsheet from file', { state: 'detached' });
+  await page.waitForSelector('div.status-footer', { state: 'detached' });
+
+  await expect(page.locator('#descriptions-input-2-0')).toHaveText('Row A');
+  await expect(page.locator('#result-value-0')).toHaveText(distVectorLatex);
+
+  // 2. Convert Data Table to Selector Table
+  await page.getByRole('button', { name: 'Convert to Selector Table' }).click();
+  await page.waitForSelector('div.status-footer', { state: 'detached' });
+  await expect(page.locator('#row-label-2-0')).toHaveText('Row A');
+  await expect(page.locator('#result-value-0')).toHaveText('1');
+  await expect(page.locator('#result-units-0')).toHaveText('m');
+  await expect(page.locator('#result-value-1')).toHaveText('5');
+
+  // 3. Click inline Undo button inside Selector Table banner ('Restore Data Table')
+  await page.locator('#cell-2 >> button >> text=Undo').click();
+  await page.waitForSelector('div.status-footer', { state: 'detached' });
+  await expect(page.locator('#descriptions-input-2-0')).toHaveText('Row A');
+  await expect(page.locator('#result-value-0')).toHaveText(distVectorLatex);
+
+  // Global Undo through Restore -> Convert -> Import
+  await page.getByRole('button', { name: 'Undo Restore Data Table' }).click();
+  await page.waitForSelector('div.status-footer', { state: 'detached' });
+  await expect(page.locator('#row-label-2-0')).toHaveText('Row A');
+  await expect(page.locator('#result-value-0')).toHaveText('1');
+
+  await page.getByRole('button', { name: 'Undo Convert Data Table to Selector Table' }).click();
+  await page.waitForSelector('div.status-footer', { state: 'detached' });
+  await expect(page.locator('#descriptions-input-2-0')).toHaveText('Row A');
+  await expect(page.locator('#result-value-0')).toHaveText(distVectorLatex);
+
+  await page.getByRole('button', { name: 'Undo Import Spreadsheet to Data Table' }).click();
+  await page.waitForSelector('div.status-footer', { state: 'detached' });
+  await expect(page.locator('#descriptions-input-2-0')).not.toBeAttached();
+  await expect(page.locator('#result-value-0')).toHaveText('Dist');
+  await expect(page.locator('#result-value-1')).toHaveText('Time');
+
+  // Global Redo through Import -> Convert -> Restore
+  await page.getByRole('button', { name: 'Redo Import Spreadsheet to Data Table' }).click();
+  await page.waitForSelector('div.status-footer', { state: 'detached' });
+  await expect(page.locator('#descriptions-input-2-0')).toHaveText('Row A');
+  await expect(page.locator('#result-value-0')).toHaveText(distVectorLatex);
+
+  await page.getByRole('button', { name: 'Redo Convert Data Table to Selector Table' }).click();
+  await page.waitForSelector('div.status-footer', { state: 'detached' });
+  await expect(page.locator('#row-label-2-0')).toHaveText('Row A');
+  await expect(page.locator('#result-value-0')).toHaveText('1');
+
+  await page.getByRole('button', { name: 'Redo Restore Data Table' }).click();
+  await page.waitForSelector('div.status-footer', { state: 'detached' });
+  await expect(page.locator('#redo')).toBeDisabled();
+  await expect(page.locator('#descriptions-input-2-0')).toHaveText('Row A');
+  await expect(page.locator('#result-value-0')).toHaveText(distVectorLatex);
+});
+
+test('Test data table column number format settings undo/redo', async () => {
+  await page.locator('#add-data-table-cell').click();
+
+  await page.locator('#parameter-name-1-0 >> math-field').click({ clickCount: 3 });
+  await page.locator('#parameter-name-1-0 >> math-field').type('Col1=pi*range(3)');
+  await page.keyboard.press('Escape');
+
+  await page.locator('#parameter-name-1-1 >> math-field').click({ clickCount: 3 });
+  await page.locator('#parameter-name-1-1 >> math-field').type('Col2=1e-3*pi*range(3)');
+  await page.keyboard.press('Escape');
+
+  await page.waitForSelector('div.status-footer', { state: 'detached' });
+
+  await expect(page.locator('#grid-cell-1-2-0')).toHaveText('9.42477796076938');
+  await expect(page.locator('#grid-cell-1-2-1')).toHaveText('0.00942477796076938');
+  await expect(page.locator('#parameter-units-1-1 >> div.dot')).not.toBeVisible();
+
+  // Target column 1 directly via the per-column ID
+  await page.locator('#number-format-1-1').click();
+  await page.getByLabel('Significant Figures').dblclick();
+  await page.getByLabel('Significant Figures').fill('4');
+  await page.getByLabel('Negative Exponent Threshold').dblclick();
+  await page.getByLabel('Negative Exponent Threshold').fill('-2');
+  await page.getByRole('button', { name: 'Confirm' }).click();
+
+  await page.waitForSelector('div.status-footer', { state: 'detached' });
+
+  await expect(page.locator('#parameter-units-1-1 >> div.dot')).toBeVisible();
+  await expect(page.locator('#grid-cell-1-2-0')).toHaveText('9.42477796076938');
+  await expect(page.locator('#grid-cell-1-2-1')).toHaveText('9.425e-3');
+
+  await page.getByRole('button', { name: 'Undo Edit Column Number Format Settings' }).click();
+  await page.waitForSelector('div.status-footer', { state: 'detached' });
+
+  await expect(page.locator('#parameter-units-1-1 >> div.dot')).not.toBeVisible();
+  await expect(page.locator('#grid-cell-1-2-1')).toHaveText('0.00942477796076938');
+
+  await page.getByRole('button', { name: 'Redo Edit Column Number Format Settings' }).click();
+  await page.waitForSelector('div.status-footer', { state: 'detached' });
+
+  await expect(page.locator('#redo')).toBeDisabled();
+  await expect(page.locator('#parameter-units-1-1 >> div.dot')).toBeVisible();
+  await expect(page.locator('#grid-cell-1-2-1')).toHaveText('9.425e-3');
+});

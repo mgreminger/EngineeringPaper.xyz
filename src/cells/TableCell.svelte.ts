@@ -18,7 +18,7 @@ export default class TableCell extends BaseCell {
   constructedFromDataTable: boolean = $state();
   sourceDataTableCell: DatabaseDataTableCell | null = $state();
 
-  constructor (arg?: DatabaseTableCell | DatabaseDataTableCell) {
+  constructor (arg?: DatabaseTableCell | DatabaseDataTableCell, sourceDataTableCell?: DatabaseDataTableCell) {
     super("table", arg?.id);
     if (arg === undefined) {
       this.rowLabels = ["Option 1", "Option 2"];
@@ -49,8 +49,10 @@ export default class TableCell extends BaseCell {
       this.sourceDataTableCell = null;
     } else {
       // constructing a selector table from a data table
-      this.constructedFromDataTable = true;
-      this.sourceDataTableCell = arg;
+      if (sourceDataTableCell) {
+        this.constructedFromDataTable = true;
+        this.sourceDataTableCell = sourceDataTableCell;
+      }
       this.rowLabels = [...arg.descriptions];
       this.nextRowLabelId = arg.descriptions.length + 1;
       this.parameterLatexs = arg.parameterLatexs.map((latex) => latex.split('=')[0]);

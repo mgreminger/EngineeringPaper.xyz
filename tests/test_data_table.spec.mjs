@@ -636,14 +636,20 @@ test('Test polyfit (quadratic and linear)', async () => {
   const sheetUrl = new URL(await page.$eval('#shareable-link', el => el.value));
   await page.click('[aria-label="Close the modal"]');
 
-  // clear contents by creating a new sheet
+// clear contents by creating a new sheet
   await page.locator('#new-sheet').click();
+  await expect(page.getByRole('heading', { name: 'New Sheet' })).toBeVisible();
 
   // go back to page that was just saved
   await page.evaluate(() => window.history.back());
-  await page.locator('h3 >> text=Retrieving Sheet').waitFor({state: 'detached', timeout: 5000});
+  await expect(
+    page.getByRole('heading', {
+      name: 'Title for testing purposes only, will be deleted from database automatically',
+    })
+  ).toBeVisible({ timeout: 5000 });
+  await page.locator('h3 >> text=Retrieving Sheet').waitFor({ state: 'detached', timeout: 5000 });
 
-  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await page.waitForSelector('text=Updating...', { state: 'detached' });
 
   content = await page.textContent('#result-value-0');
   expect(parseLatexFloat(content)).toBeCloseTo(8, precision);
@@ -2110,15 +2116,14 @@ test('Test column level number formatting markdown export', async () => {
 
   await page.locator('#add-data-table-cell').click();
 
-  await page.locator('#parameter-name-1-0 >> math-field').click({clickCount: 3});
+  await page.locator('#parameter-name-1-0 >> math-field').click({ clickCount: 3 });
   await page.locator('#parameter-name-1-0 >> math-field').type('Col1=pi*range(3)');
-  await page.locator('#parameter-name-1-0 >> math-field').press('Enter');
 
-  await page.locator('#parameter-name-1-1 >> math-field').click({clickCount: 3});
+  await page.locator('#parameter-name-1-1 >> math-field').click({ clickCount: 3 });
   await page.locator('#parameter-name-1-1 >> math-field').type('Col2=1e-3*pi*range(3)');
-  await page.locator('#parameter-name-1-1 >> math-field').press('Enter');
+  await page.keyboard.press('Escape');
 
-  await page.waitForSelector('div.status-footer', {state: 'detached'});
+  await page.waitForSelector('div.status-footer', { state: 'detached' });
 
   await expect(page.locator('#parameter-units-1-1 >> div.dot')).not.toBeVisible();
 
@@ -2131,8 +2136,8 @@ test('Test column level number formatting markdown export', async () => {
   content = await page.textContent("#grid-cell-1-2-1");
   expect(content).toBe('0.00942477796076938');
 
-  // change column level level setting number settings and make sure data table rendering updates
-  await page.getByRole('button', { name: 'Edit Column Number Format' }).nth(1).click();
+  // change column level number settings and make sure data table rendering updates
+  await page.locator('#number-format-1-1').click();
 
   await page.getByLabel('Significant Figures').dblclick();
   await page.getByLabel('Significant Figures').fill('4');
@@ -2142,7 +2147,7 @@ test('Test column level number formatting markdown export', async () => {
 
   await page.getByRole('button', { name: 'Confirm' }).click();
 
-  await page.waitForSelector('div.status-footer', {state: 'detached'});
+  await page.waitForSelector('div.status-footer', { state: 'detached' });
 
   await expect(page.locator('#parameter-units-1-1 >> div.dot')).toBeVisible();
 
@@ -2452,12 +2457,15 @@ test('Test ods file import with row labels, headers, and units', async () => {
 
   // clear contents by creating a new sheet
   await page.locator('#new-sheet').click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole('heading', { name: 'New Sheet' })).toBeVisible();
 
-  // go back to page that was just saved
-  await page.evaluate(() => window.history.back());
-  await page.locator('h3 >> text=Retrieving Sheet').waitFor({state: 'detached', timeout: 5000});
+  // retrieve previously saved document from database
+  await page.goto(sheetUrl.pathname);
+  await expect(page).toHaveURL(sheetUrl.href);
+  await page.locator('h3 >> text=Retrieving Sheet').waitFor({ state: 'detached', timeout: 5000 });
 
-  await page.waitForSelector('text=Updating...', {state: 'detached'});
+  await page.waitForSelector('text=Updating...', { state: 'detached' });
 
   await expect(page.locator('#descriptions-header-input-2')).toHaveText('Labels');
   await expect(page.locator('#descriptions-input-2-0')).toHaveText('Row A');

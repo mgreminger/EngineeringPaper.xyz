@@ -1,8 +1,13 @@
 <script lang="ts">
-  import appState, { dataTableToSelectorTable, mathCellChanged, storeUndoDiff, triggerSaveNeeded } from "./stores.svelte";
+  import appState, { mathCellChanged, storeUndoDiff, triggerSaveNeeded } from "./stores.svelte";
 
   import { isFiniteImagResult, type Result,
-           type MatrixResult, isDataTableResult} from "./resultTypes";
+           type MatrixResult, isDataTableResult,
+           type FiniteImagResult,
+           type DataTableResult,
+           type RenderResult,
+           type PlotResult,
+           type SystemResult} from "./resultTypes";
 
   import type { QueryStatement, UnitsStatement } from "./parser/types";
 
@@ -42,6 +47,8 @@
   import type { NumberFormatOptions } from "./sheet/Sheet";
   import { convertLatexToAsciiMath } from "mathlive";
   import { SvelteMap } from "svelte/reactivity";
+  import type { Cell } from "./cells/Cells";
+  import TableCell from "./cells/TableCell.svelte";
 
   interface Props {
     index: number;
@@ -57,8 +64,39 @@
     updateDataTableNumberFormat
   }: Props = $props();
 
+  // svelte-ignore state_referenced_locally
+  let currentCellInstance = dataTableCell;
+
+  let columnOutputData: Record<number, string[]> = $state(
+    // svelte-ignore state_referenced_locally
+    Object.fromEntries(dataTableCell.columnIds.map(id => [id, []]))
+  );
+  let lastValidColumnOutputData: Record<number, string[]> = {};
+  let lastOutputCellInstance: Record<number, DataTableCell | null> = {};
+  let lastParsedParamLatex: Record<number, string> = {};
+  let lastParsedUnitLatex: Record<number, string> = {};
+  let highWaterRows = $state(0);
+
+  let columnIsOutput: Record<number, boolean> = $state(
+    // svelte-ignore state_referenced_locally
+    Object.fromEntries(dataTableCell.columnIds.map(id => [id, false]))
+  );
+
   let numColumns = $derived(dataTableCell.columnData.length);
-  let numRows = $derived(dataTableCell.columnData[0].length);
+  let maxOutputRows = $derived(
+    dataTableCell.columnIds.reduce(
+      (max, id) => (columnIsOutput[id] ? Math.max(max, columnOutputData[id]?.length ?? 0) : max),
+      0
+    )
+  );
+  let numRows = $derived(
+    Math.max(
+      dataTableCell.columnData[0].length,
+      dataTableCell.showDescriptions ? dataTableCell.descriptions.length : 0,
+      maxOutputRows,
+      highWaterRows
+    )
+  );
   let numInterpolationDefs = $derived(dataTableCell.interpolationDefinitions.length);
 
   let columnIdLocationMap = $derived.by(() => {
@@ -84,11 +122,6 @@
   let columnOutputUnits: Record<number, string> = $state(
     // svelte-ignore state_referenced_locally
     Object.fromEntries(dataTableCell.columnIds.map(id => [id, '']))
-  );
-
-  let columnIsOutput: Record<number, boolean> = $state(
-    // svelte-ignore state_referenced_locally
-    Object.fromEntries(dataTableCell.columnIds.map(id => [id, false]))
   );
 
   let numInputs = $derived(dataTableCell.columnIds.filter(id => !columnIsOutput[id]).length);
@@ -159,6 +192,9 @@
       if (columnOutputUnits[id] === undefined) {
         columnOutputUnits[id] = "";
       }
+      if (columnOutputData[id] === undefined) {
+        columnOutputData[id] = [];
+      }
       if (columnIsOutput[id] === undefined) {
         columnIsOutput[id] = false;
       }
@@ -167,6 +203,60 @@
     if (nameParsingStates.length !== dataTableCell.interpolationDefinitions.length) {
       const newLength = dataTableCell.interpolationDefinitions.length;
       nameParsingStates = Array.from({ length: newLength }, (_, i) => nameParsingStates[i] || getInitialParsingState());
+    }
+  });
+
+  // Re-sync derived parser/interpolation state if undo/redo replaces the dataTableCell prop in-place
+  $effect(() => {
+    const cell = dataTableCell;
+    if (cell !== currentCellInstance) {
+      currentCellInstance = cell;
+      untrack(() => {
+        lastOutputCellInstance = {};
+        highWaterRows = 0;
+
+        for (const pending of columnParserTimeouts.values()) {
+          clearTimeout(pending.timeout);
+          for (const resolver of pending.resolvers) {
+            resolver();
+          }
+        }
+        columnParserTimeouts.clear();
+        inColumnParseDebouncer = false;
+
+        const activeIds = new Set(cell.columnIds);
+        for (const key of Object.keys(columnOutputData)) {
+          const numKey = Number(key);
+          if (!activeIds.has(numKey)) {
+            delete columnOutputData[numKey];
+            delete lastValidColumnOutputData[numKey];
+          }
+        }
+
+        let needsRecalc = false;
+        for (const [colIdx, id] of cell.columnIds.entries()) {
+          if (
+            !columnIsOutput[id] &&
+            cell.parameterLatexs[colIdx] === lastParsedParamLatex[id] &&
+            (cell.parameterUnitLatexs[colIdx] ?? "") === (lastParsedUnitLatex[id] ?? "") &&
+            parameterParsingStates[id]?.statement?.type === "parameter"
+          ) {
+            void debounceParseColumn(id, 0);
+            needsRecalc = true;
+          }
+        }
+
+        if (cell.interpolationDefinitions.length > 0) {
+          setInterpolationFunctions();
+          needsRecalc = true;
+        } else {
+          cell.interpolationFunctions = [];
+        }
+
+        if (needsRecalc) {
+          mathCellChanged();
+        }
+      });
     }
   });
 
@@ -267,13 +357,16 @@
   }
 
   async function addRow() {
+    dataTableCell.padToRows(numRows);
     dataTableCell.addRow();
+    highWaterRows = dataTableCell.columnData[0].length;
     storeUndoDiff('Add Data Table Row');
     await tick();
     triggerSaveNeeded();
   }
 
   function addColumn() {
+    dataTableCell.padToRows(numRows);
     dataTableCell.addColumn();
     storeUndoDiff('Add Data Table Column');
     triggerSaveNeeded();
@@ -283,7 +376,9 @@
 
   async function deleteRow(rowIndex: number) {
     appState.resultsInvalid = true;
+    dataTableCell.padToRows(numRows);
     dataTableCell.deleteRow(rowIndex);
+    highWaterRows = dataTableCell.columnData[0].length;
     storeUndoDiff('Delete Data Table Row');
     triggerSaveNeeded(true);
     for (let i = 0; i < dataTableCell.columnData.length; i++) {
@@ -293,12 +388,19 @@
   }
 
   function deleteEmptyRows() {
-    dataTableCell.deleteEmptyRows();
+    dataTableCell.padToRows(numRows);
+    dataTableCell.deleteEmptyRows(maxOutputRows, (j) => Boolean(columnIsOutput[dataTableCell.columnIds[j]]));
+    highWaterRows = dataTableCell.columnData[0].length;
     storeUndoDiff('Delete Data Table Empty Rows');
     triggerSaveNeeded();
   }
 
   async function deleteColumn(colIndex: number) {
+    const deletedId = dataTableCell.columnIds[colIndex];
+    delete columnOutputData[deletedId];
+    delete lastValidColumnOutputData[deletedId];
+    delete lastOutputCellInstance[deletedId];
+
     dataTableCell.deleteColumn(colIndex);
     setInterpolationFunctions();
     storeUndoDiff('Delete Data Table Column');
@@ -327,6 +429,10 @@
 
   async function parseParameterField(column: number, topLevel = true) {
     const id = dataTableCell.columnIds[column];
+    if (id === undefined) {
+      return;
+    }
+    lastParsedParamLatex[id] = dataTableCell.parameterLatexs[column];
     
     columnStatements[id] = null;
 
@@ -336,11 +442,30 @@
       let newId = null;
 
       if (parameterParsingStates[id].statement?.type === "parameter") {
+        if (
+          columnIsOutput[id] &&
+          lastOutputCellInstance[id] === dataTableCell &&
+          lastValidColumnOutputData[id]?.length > 0
+        ) {
+          const preserved = lastValidColumnOutputData[id];
+          dataTableCell.padToRows(Math.max(numRows, preserved.length));
+          for (let rowIdx = 0; rowIdx < dataTableCell.columnData[column].length; rowIdx++) {
+            dataTableCell.columnData[column][rowIdx] = preserved[rowIdx] ?? "";
+          }
+          highWaterRows = dataTableCell.columnData[0].length;
+        }
+        columnOutputData[id] = [];
+        lastValidColumnOutputData[id] = [];
+        lastOutputCellInstance[id] = null;
         columnIsOutput[id] = false;
         newId = parameterParsingStates[id].statement.name;
         await debounceParseColumn(id);
       } else {
+        const wasInput = !columnIsOutput[id];
         columnIsOutput[id] = true;
+        if (wasInput && dataTableCell.isInterpolationCol(column)) {
+          setInterpolationFunctions();
+        }
         if ("assignment" in parameterParsingStates[id].statement && parameterParsingStates[id].statement.assignment) {
           newId = parameterParsingStates[id].statement.assignment.name;
         }
@@ -352,6 +477,9 @@
       }
     } else {
       columnErrors[id] = parameterParsingStates[id].parsingErrorMessage;
+      columnOutputData[id] = [];
+      lastValidColumnOutputData[id] = [];
+      lastOutputCellInstance[id] = null;
       columnIsOutput[id] = false;
     }
 
@@ -360,6 +488,10 @@
 
   async function parseUnitField(column: number) {
     const colId = dataTableCell.columnIds[column];
+    if (colId === undefined) {
+      return;
+    }
+    lastParsedUnitLatex[colId] = dataTableCell.parameterUnitLatexs[column];
     if (!columnIsOutput[colId]) {
       await debounceParseColumn(colId);
     }
@@ -386,13 +518,12 @@
     if (!columnIdLocationMap.has(colId)) {
       return;
     }
-    let colNum = columnIdLocationMap.get(colId);
     columnErrors[colId] = "";
     columnOutputUnits[colId] = "";
     columnIsOutput[colId] = true;
-    
-    const currentCol = dataTableCell.columnData[colNum];
-    currentCol.fill('');
+    columnOutputData[colId] = [];
+    lastValidColumnOutputData[colId] = [];
+    lastOutputCellInstance[colId] = null;
 
     let newColData: number[] = [];
 
@@ -467,22 +598,21 @@
       } 
     }
 
-    for (const [i, value] of newColData.entries()) {
-      currentCol[i] = String(value);
-    }
-
+    const formattedColData = newColData.map(String);
+    columnOutputData[colId] = formattedColData;
+    lastValidColumnOutputData[colId] = [...formattedColData];
+    lastOutputCellInstance[colId] = dataTableCell;
     columnOutputUnits[colId] = resultUnitsLatex;
 
-    const paddingNeeded = dataTableCell.padColumns();
-    if (paddingNeeded) {
-      appState.cells[index] = appState.cells[index];
+    if (formattedColData.length > highWaterRows) {
+      highWaterRows = formattedColData.length;
     }
   }
 
   function clearOutputColumns() {
-    for (const [i, column] of dataTableCell.columnData.entries()) {
-      if (columnIsOutput[dataTableCell.columnIds[i]]) {
-        column.fill('');
+    for (const id of dataTableCell.columnIds) {
+      if (columnIsOutput[id]) {
+        columnOutputData[id] = [];
       }
     }
   }
@@ -583,9 +713,33 @@
     setTimeout(() => copyButtonText="Copy Data", 2000);
   }
 
+  function dataTableToSelectorTable(index: number) {
+    let newCells: Cell[];
+    let newResults: (Result | FiniteImagResult | MatrixResult | DataTableResult | RenderResult | PlotResult[])[];
+    let newSystemResults: SystemResult[];
+
+    const selectorTableData = dataTableCell.serialize(columnIsOutput, columnOutputUnits, columnOutputData);
+    const sourceDataTableCell = dataTableCell.serialize();
+
+
+    newCells = [...appState.cells.slice(0,index), new TableCell(selectorTableData, sourceDataTableCell), ...appState.cells.slice(index+1)];
+    newResults = [...appState.results.slice(0,index), null, ...appState.results.slice(index+1)];
+    newSystemResults = [...appState.system_results.slice(0,index), null, ...appState.system_results.slice(index+1)];
+
+    if (appState.activeCell >= newCells.length) {
+      appState.activeCell = newCells.length-1;
+    }
+
+    appState.cells = newCells;
+    appState.results = newResults;
+    appState.system_results = newSystemResults;
+
+    appState.resultsInvalid = true; 
+  }
+
   function convertToSelectorTable() {
     dataTableCell.padColumns();
-    dataTableToSelectorTable(index, dataTableCell.serialize(columnIsOutput, columnOutputUnits));
+    dataTableToSelectorTable(index);
     storeUndoDiff('Convert Data Table to Selector Table');
     triggerSaveNeeded();
     mathCellChanged(); 
@@ -712,7 +866,7 @@
     fixInterpolationCols();
 
     definitionLoop: for(const [defIndex, def] of dataTableCell.interpolationDefinitions.entries()) {
-      if (nameParsingStates[defIndex].statement?.type !== "parameter") {
+      if (nameParsingStates[defIndex]?.statement?.type !== "parameter") {
         console.warn('Interpolation function name parsing error');
         continue definitionLoop;
       }
@@ -813,8 +967,6 @@
   }
 
   async function getSheetRows(forMarkdown = false, columnFormatOptions?: NumberFormatOptions[]): Promise<string[][]> {
-    dataTableCell.padColumns(); // important that all columns are the same length
-
     let headers: string[]
     
     if (forMarkdown) {
@@ -856,20 +1008,24 @@
 
     const descriptionsOffset = dataTableCell.showDescriptions ? 1 : 0;
 
-    let data: string[][] = Array(dataTableCell.columnData[0].length).fill(0).map(_ => Array(dataTableCell.columnData.length + descriptionsOffset));
+    let data: string[][] = Array(numRows).fill(0).map(_ => Array(dataTableCell.columnData.length + descriptionsOffset));
 
     if (dataTableCell.showDescriptions) {
       for (const [i, row] of data.entries()) {
-        row[0] = dataTableCell.descriptions[i];
+        row[0] = dataTableCell.descriptions[i] ?? '';
       }
     }
 
     for (const [i, row] of data.entries()) {
-      for(const [j, col] of dataTableCell.columnData.entries()) {
-        if (forMarkdown && col[i] !== '') {
-          row[j+descriptionsOffset] = format(parseFloat(col[i]), columnFormatOptions[j]);
+      for (const [j, col] of dataTableCell.columnData.entries()) {
+        const colId = dataTableCell.columnIds[j];
+        const rawValue = columnIsOutput[colId]
+          ? (columnOutputData[colId]?.[i] ?? '')
+          : (col[i] ?? '');
+        if (forMarkdown && rawValue !== '') {
+          row[j+descriptionsOffset] = format(parseFloat(rawValue), columnFormatOptions[j]);
         } else {
-          row[j+descriptionsOffset] = col[i];
+          row[j+descriptionsOffset] = rawValue;
         }
       }
     }
@@ -1047,8 +1203,12 @@
     }
 
     if (hasDescriptions) {
+      for (let i = 0; i < numRows; i++) {
+        descriptions[i] = descriptions[i] ?? "";
+      }
+
       dataTableCell.showDescriptions = true;
-      dataTableCell.descriptionsHeader = descriptionsHeader;
+      dataTableCell.descriptionsHeader = descriptionsHeader ?? "";
       dataTableCell.descriptions = descriptions;
     } else {
       dataTableCell.showDescriptions = false;
@@ -1060,12 +1220,26 @@
     parameterUnitParsingStates = Object.fromEntries(dataTableCell.columnIds.map(id => [id, getInitialParsingState()]));
     parserIds = Object.fromEntries(dataTableCell.columnIds.map(id => [id, appState.nextParserId++]));
     columnStatements = Object.fromEntries(dataTableCell.columnIds.map(id => [id, null]));
+    columnIdentifiers = Object.fromEntries(dataTableCell.columnIds.map(id => [id, null]));
+    columnErrors = Object.fromEntries(dataTableCell.columnIds.map(id => [id, '']));
+    columnOutputUnits = Object.fromEntries(dataTableCell.columnIds.map(id => [id, '']));
+    columnOutputData = Object.fromEntries(dataTableCell.columnIds.map(id => [id, []]));
+    columnIsOutput = Object.fromEntries(dataTableCell.columnIds.map(id => [id, false]));
+    lastValidColumnOutputData = {};
+    lastOutputCellInstance = {};
+    lastParsedParamLatex = {};
+    lastParsedUnitLatex = {};
+    highWaterRows = 0;
     nameParsingStates = [];
 
     storeUndoDiff('Import Spreadsheet to Data Table');
   }
 
   function fixInterpolationCols() {
+    if (dataTableCell.interpolationDefinitions.length === 0) {
+      return;
+    }
+
     const dataCols = new Set(dataTableCell.columnIds.map(id => columnIsOutput[id]).map((value, i) => value ? -1 : i).filter(value => value >= 0));
     if (dataCols.size < 2) {
       // not enough cols to perform interpolation
@@ -1562,7 +1736,15 @@
           <DataTableInput
             enter={() => handleEnter(i)}
             id={`descriptions-input-${index}-${i}`}
-            bind:textContent={dataTableCell.descriptions[i]} 
+            bind:textContent={
+              () => dataTableCell.descriptions[i] ?? "",
+              (val) => {
+                if (val !== (dataTableCell.descriptions[i] ?? "")) {
+                  dataTableCell.padToRows(numRows);
+                  dataTableCell.descriptions[i] = val;
+                }
+              }
+            }
             input={handleDescUpdate}
             commit={() => storeUndoDiff('Edit Data Table Row Label')}
           >
@@ -1571,7 +1753,7 @@
       {/if}
 
       {#each Array(numColumns) as _, j }
-        {@const nonNumeric = isNaN(Number(dataTableCell.columnData[j][i]))}
+        {@const nonNumeric = isNaN(Number(dataTableCell.columnData[j]?.[i] ?? ""))}
         {@const colId = dataTableCell.columnIds[j]}
         <div
           class="item data-field"
@@ -1580,7 +1762,7 @@
           style="grid-column: {j+1+descOffset}; grid-row: {i+numInterpolationDefs+3};"
         >
           {#if columnIsOutput[colId]}
-            {@const value = dataTableCell.columnData[j][i]}
+            {@const value = columnOutputData[colId]?.[i] ?? ""}
             {#if !appState.resultsInvalid && value !== ""}
               {format(parseFloat(value), columnFormatOptions[j])}
             {/if}
@@ -1588,7 +1770,15 @@
             <DataTableInput
               enter={() => handleEnter(i)}
               id={`data-table-input-${index}-${i}-${j}`}
-              bind:textContent={dataTableCell.columnData[j][i]} 
+              bind:textContent={
+                () => dataTableCell.columnData[j]?.[i] ?? "",
+                (val) => {
+                  if (val !== (dataTableCell.columnData[j]?.[i] ?? "")) {
+                    dataTableCell.padToRows(numRows);
+                    dataTableCell.columnData[j][i] = val;
+                  }
+                }
+              }
               input={() => parseDataField(j)}
               error={nonNumeric}
               commit={() => storeUndoDiff('Edit Data Table Entry')}

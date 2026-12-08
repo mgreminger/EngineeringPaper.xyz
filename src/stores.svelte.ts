@@ -392,6 +392,11 @@ export function storeUndoDiff(description: string) {
 
   // jsondiffpatch returns undefined if the objects are exactly identical
   if (delta) {
+    if (description === "Sheet Edit") {
+      console.warn('untracked delta:');
+      console.log(delta);
+    }
+
     // If the saved state was in the future we are about to overwrite, destroy the pointer
     if (unchangedUndoLength > past.length) {
       unchangedUndoLength = -1;
@@ -661,26 +666,6 @@ function getResults(statementsAndSystems: StatementsAndSystems, myRefreshCount: 
       neededPyodidePackages
     });
   });
-}
-
-export function dataTableToSelectorTable(index: number, dataTableData: DatabaseDataTableCell) {
-  let newCells: Cell[];
-  let newResults: (Result | FiniteImagResult | MatrixResult | DataTableResult | RenderResult | PlotResult[])[];
-  let newSystemResults: SystemResult[];
-
-  newCells = [...appState.cells.slice(0,index), new TableCell(dataTableData), ...appState.cells.slice(index+1)];
-  newResults = [...appState.results.slice(0,index), null, ...appState.results.slice(index+1)];
-  newSystemResults = [...appState.system_results.slice(0,index), null, ...appState.system_results.slice(index+1)];
-
-  if (appState.activeCell >= newCells.length) {
-    appState.activeCell = newCells.length-1;
-  }
-
-  appState.cells = newCells;
-  appState.results = newResults;
-  appState.system_results = newSystemResults;
-
-  appState.resultsInvalid = true; 
 }
 
 export function restoreDataTable(index: number, dataTableData: DatabaseDataTableCell) {

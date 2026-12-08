@@ -63,7 +63,7 @@ export default class DataTableCell extends BaseCell {
   interpolationDefinitions: InterpolationDefinition[] = $state();
   interpolationFunctions: (InterpolationFunction | GridInterpolationFunction)[] = $state();
 
-constructor (arg?: DatabaseDataTableCell) {
+  constructor (arg?: DatabaseDataTableCell) {
     super("dataTable", arg?.id);
     if (arg === undefined) {
       this.parameterLatexs = [DataTableCell.getNextColName(), DataTableCell.getNextColName()];
@@ -78,13 +78,13 @@ constructor (arg?: DatabaseDataTableCell) {
       this.descriptions = ['', ''];
     } else {
       this.parameterLatexs = [...arg.parameterLatexs];
-      if (arg.nextParameterId > DataTableCell.nextParameterId) {
+      if (arg.nextParameterId >= DataTableCell.nextParameterId) {
         DataTableCell.nextParameterId = arg.nextParameterId;
       }
-      if (arg.nextInterpolationDefId > DataTableCell.nextInterpolationDefId) {
+      if (arg.nextInterpolationDefId >= DataTableCell.nextInterpolationDefId) {
         DataTableCell.nextInterpolationDefId = arg.nextInterpolationDefId;
       }
-      if (arg.nextPolyfitDefId > DataTableCell.nextPolyfitDefId) {
+      if (arg.nextPolyfitDefId >= DataTableCell.nextPolyfitDefId) {
         DataTableCell.nextPolyfitDefId = arg.nextPolyfitDefId;
       }
       this.parameterUnitLatexs = [...arg.parameterUnitLatexs];
@@ -100,13 +100,13 @@ constructor (arg?: DatabaseDataTableCell) {
           this.columnIds[i] = i;
         }
       }
+      this.nextColumnId = Math.max(-1, ...this.columnIds) + 1;
 
       if (arg.columnFormatOptions) {
-        this.columnFormatOptions = [...arg.columnFormatOptions];
+        this.columnFormatOptions = arg.columnFormatOptions.map(opt => opt ? { ...opt } : null);
       } else {
         this.columnFormatOptions = Array(this.columnData.length).fill(null);
       }
-
 
       this.interpolationDefinitions = [];
       for (const definition of arg.interpolationDefinitions) {
@@ -163,16 +163,45 @@ constructor (arg?: DatabaseDataTableCell) {
     return this.nextColumnId++;
   }
 
-serialize(columnIsOutput?: Record<number,boolean>, columnOutputUnits?: Record<number,string>): DatabaseDataTableCell {
+  serialize(
+    columnIsOutput?: Record<number, boolean>,
+    columnOutputUnits?: Record<number, string>,
+    columnOutputData?: Record<number, string[]>
+  ): DatabaseDataTableCell {
     let newParameterUnitLatexs: string[];
+    let newColumnData: string[][];
+    let newDescriptions: string[];
     
     if (columnIsOutput && columnOutputUnits) {
       newParameterUnitLatexs = [];
+      newColumnData = [];
+      let maxRows = this.showDescriptions ? this.descriptions.length : 0;
+
       for (const [loc, id] of this.columnIds.entries()) {
-        newParameterUnitLatexs.push(columnIsOutput[id] ? columnOutputUnits[id] : this.parameterUnitLatexs[loc])
+        newParameterUnitLatexs.push(
+          columnIsOutput[id] ? columnOutputUnits[id] : this.parameterUnitLatexs[loc]
+        );
+        const col = columnIsOutput[id] && columnOutputData
+          ? [...(columnOutputData[id] ?? [])]
+          : [...$state.snapshot(this.columnData[loc])];
+        maxRows = Math.max(maxRows, col.length);
+        newColumnData.push(col);
+      }
+
+      for (const col of newColumnData) {
+        if (col.length < maxRows) {
+          col.push(...Array(maxRows - col.length).fill(''));
+        }
+      }
+
+      newDescriptions = [...$state.snapshot(this.descriptions)];
+      if (newDescriptions.length < maxRows) {
+        newDescriptions.push(...Array(maxRows - newDescriptions.length).fill(''));
       }
     } else {
       newParameterUnitLatexs = this.parameterUnitLatexs;
+      newColumnData = this.columnData;
+      newDescriptions = this.descriptions;
     }
 
     return {
@@ -183,12 +212,12 @@ serialize(columnIsOutput?: Record<number,boolean>, columnOutputUnits?: Record<nu
       nextInterpolationDefId: DataTableCell.nextInterpolationDefId,
       nextPolyfitDefId: DataTableCell.nextPolyfitDefId,
       parameterUnitLatexs: $state.snapshot(newParameterUnitLatexs),
-      columnData: $state.snapshot(this.columnData),
+      columnData: $state.snapshot(newColumnData),
       columnIds: $state.snapshot(this.columnIds),
       columnFormatOptions: $state.snapshot(this.columnFormatOptions),
       showDescriptions: this.showDescriptions,
       descriptionsHeader: this.descriptionsHeader,
-      descriptions: $state.snapshot(this.descriptions),
+      descriptions: $state.snapshot(newDescriptions),
       interpolationDefinitions: this.interpolationDefinitions.map(definition => {return {
           nameLatex: definition.nameLatex,
           type: definition.type,
@@ -259,6 +288,17 @@ serialize(columnIsOutput?: Record<number,boolean>, columnOutputUnits?: Record<nu
                        ...this.columnData.slice(colIndex+1)];
   }
 
+  padToRows(targetRows: number) {
+    for (const column of this.columnData) {
+      if (column.length < targetRows) {
+        column.push(...Array(targetRows - column.length).fill(''));
+      }
+    }
+    if (this.descriptions.length < targetRows) {
+      this.descriptions.push(...Array(targetRows - this.descriptions.length).fill(''));
+    }
+  }
+
   padColumns() {
     let paddingNeeded = false;
     let numRows = 0;
@@ -286,14 +326,17 @@ serialize(columnIsOutput?: Record<number,boolean>, columnOutputUnits?: Record<nu
     return paddingNeeded;
   }
 
-  deleteEmptyRows() {
-    this.padColumns(); // all columns need to be the same length
-   
-    let row = this.columnData[0].length - 1;
+  deleteEmptyRows(minRows = 1, isOutputCol: (colIndex: number) => boolean = () => false) {
+    this.padColumns();
 
-    while(row > 0 &&
-          this.columnData.map(col => col[row]).reduce((accum, value) => accum && (value.trim() === ""), true) &&
-          (!this.showDescriptions || this.descriptions[row].trim() === "") ) {
+    let row = this.columnData[0].length - 1;
+    const stopRow = Math.max(1, minRows) - 1;
+
+    while (
+      row > stopRow &&
+      this.columnData.every((col, j) => isOutputCol(j) || col[row].trim() === "") &&
+      (!this.showDescriptions || this.descriptions[row].trim() === "")
+    ) {
       this.deleteRow(row);
       row--;
     }
