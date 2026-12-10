@@ -444,6 +444,7 @@ export async function undo() {
     console.log(`appState.past.length=${past.length}`);
 
     updateUndoState();
+    mathCellChanged();
   } catch (error) {
     console.warn(`Error applying undo diff: ${error}`)
     resetSheetUndoHistory();
@@ -478,6 +479,7 @@ export async function redo() {
     console.log(`appState.past.length=${past.length}`);
 
     updateUndoState();
+    mathCellChanged();
   } catch (error) {
     console.warn(`Error applying redo diff: ${error}`)
     resetSheetUndoHistory();

@@ -41,7 +41,7 @@ export default class SystemCell extends BaseCell {
       type: "system",
       id: this.id,
       parameterListLatex: this.parameterListLatex,
-      expressionLatexs: this.expressionLatexs,
+      expressionLatexs: $state.snapshot(this.expressionLatexs),
       selectedSolution: this.selectedSolution
     };
   }

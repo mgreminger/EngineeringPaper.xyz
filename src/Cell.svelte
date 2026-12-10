@@ -328,8 +328,6 @@
       />
     {:else if cell instanceof SystemCell}
       <SystemCellElement
-        {mathCellChanged}
-        {triggerSaveNeeded}
         bind:this={cellElement}
         index={index}
         systemCell={cell}

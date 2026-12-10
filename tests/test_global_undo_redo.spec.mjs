@@ -1906,3 +1906,228 @@ test('Test data table column number format settings undo/redo', async () => {
   await expect(page.locator('#parameter-units-1-1 >> div.dot')).toBeVisible();
   await expect(page.locator('#grid-cell-1-2-1')).toHaveText('9.425e-3');
 });
+
+test('Test system solve cell undo/redo', async () => {
+  const pollFloatResult = (cellIndex) =>
+    expect.poll(async () => {
+      const text = await page
+        .locator(`#result-value-${cellIndex}`)
+        .evaluateAll((els) => els[0]?.textContent ?? '');
+      return parseLatexFloat(text);
+    });
+
+  await expect(page.locator('#save-sheet ~ div.dot')).not.toBeVisible();
+
+  // Set up two query math cells for x and y
+  await page.locator('#cell-0 >> math-field.editable').type('x=');
+  await page.locator('#cell-0 >> math-field.editable').press('Enter');
+  await page.locator('#cell-1 >> math-field.editable').type('y=');
+  await page.keyboard.press('Escape');
+
+  await page.waitForSelector('text=Updating...', { state: 'detached' });
+  await expect(page.locator('#result-value-0')).toHaveText('x');
+  await expect(page.locator('#result-value-1')).toHaveText('y');
+
+  // Insert System Solve Cell and solve 1-equation system
+  await page.locator('#add-system-cell').click();
+  await expect(page.locator('#delete-row-2-0')).not.toBeAttached();
+
+  await page.locator('#system-expression-2-0 math-field.editable').type('x=5[m]');
+  await page.keyboard.press('Escape');
+
+  await page.locator('#system-parameterlist-2 math-field.editable').type('x');
+  await page.keyboard.press('Escape');
+
+  await pollFloatResult(0).toBeCloseTo(5, precision);
+  await expect(page.locator('#result-units-0')).toHaveText('m');
+  await expect(page.locator('#result-value-1')).toHaveText('y');
+
+  // Add row 1 via Enter key and solve 2x2 system (x = 5[m], y = 5[m])
+  await page.locator('#system-expression-2-0 math-field.editable').click();
+  await page.locator('#system-expression-2-0 math-field.editable').press('Enter');
+  await expect(page.locator('#delete-row-2-0')).toBeVisible();
+
+  await page.locator('#system-expression-2-1 math-field.editable').type('x+y=10[m]');
+  await page.keyboard.press('Escape');
+
+  await page.locator('#system-parameterlist-2 math-field.editable').click({ clickCount: 3 });
+  await page.locator('#system-parameterlist-2 math-field.editable').type('x,y');
+  await page.keyboard.press('Escape');
+
+  await pollFloatResult(0).toBeCloseTo(5, precision);
+  await pollFloatResult(1).toBeCloseTo(5, precision);
+
+  // Add row 2 via #add-row-2 button to make an inconsistent 3-equation system
+  await page.locator('#add-row-2').click();
+  await page.locator('#system-expression-2-2 math-field.editable').type('x-y=4[m]');
+  await page.keyboard.press('Escape');
+
+  await page.waitForSelector('text=Updating...', { state: 'detached' });
+  await expect(page.locator('#cell-2 div.error')).toBeVisible();
+  await expect(page.locator('#result-value-0')).toHaveText('x');
+  await expect(page.locator('#result-value-1')).toHaveText('y');
+
+  // Delete row 0 (x=5[m]) so rows 1 & 2 shift up and solve to x = 7[m], y = 3[m]
+  await page.locator('#delete-row-2-0').click();
+
+  await expect(page.locator('#cell-2 div.error')).not.toBeAttached();
+  await pollFloatResult(0).toBeCloseTo(7, precision);
+  await expect(page.locator('#result-units-0')).toHaveText('m');
+  await pollFloatResult(1).toBeCloseTo(3, precision);
+  await expect(page.locator('#result-units-1')).toHaveText('m');
+
+  // Undo all edits step-by-step back to a clean sheet
+  await page.getByRole('button', { name: 'Undo Delete System Solve Cell Expression' }).click();
+  await expect(page.locator('#cell-2 div.error')).toBeVisible();
+  await expect(page.locator('#result-value-0')).toHaveText('x');
+
+  await page.getByRole('button', { name: 'Undo Edit System Solve Expression' }).click();
+  await expect(page.locator('#system-expression-2-2 svg.error')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Undo Add System Solve Cell Expression' }).click();
+  await expect(page.locator('#system-expression-2-2')).not.toBeAttached();
+  await pollFloatResult(0).toBeCloseTo(5, precision);
+  await pollFloatResult(1).toBeCloseTo(5, precision);
+
+  await page.getByRole('button', { name: 'Undo Edit System Solve Cell Variable List' }).click();
+  await expect(page.locator('#cell-2 div.error')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Undo Edit System Solve Expression' }).click();
+  await expect(page.locator('#system-expression-2-1 svg.error')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Undo Add System Solve Cell Expression' }).click();
+  await expect(page.locator('#system-expression-2-1')).not.toBeAttached();
+  await expect(page.locator('#delete-row-2-0')).not.toBeAttached();
+  await pollFloatResult(0).toBeCloseTo(5, precision);
+
+  await page.getByRole('button', { name: 'Undo Edit System Solve Cell Variable List' }).click();
+  await expect(page.locator('#system-parameterlist-2 svg.error')).toBeVisible();
+  await expect(page.locator('#result-value-0')).not.toBeVisible();;
+
+  await page.getByRole('button', { name: 'Undo Edit System Solve Expression' }).click();
+  await expect(page.locator('#system-expression-2-0 svg.error')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Undo Insert System Solve Cell' }).click();
+  await expect(page.locator('#cell-2')).not.toBeAttached();
+
+  await page.getByRole('button', { name: 'Undo Edit Math Cell' }).click();
+  await page.getByRole('button', { name: 'Undo Insert Math Cell' }).click();
+  await page.getByRole('button', { name: 'Undo Edit Math Cell' }).click();
+
+  await page.waitForSelector('text=Updating...', { state: 'detached' });
+  await expect(page.locator('#save-sheet ~ div.dot')).not.toBeVisible();
+
+  // Redo all edits back to final solved state
+  await page.getByRole('button', { name: 'Redo Edit Math Cell' }).click();
+  await page.getByRole('button', { name: 'Redo Insert Math Cell' }).click();
+  await page.getByRole('button', { name: 'Redo Edit Math Cell' }).click();
+  await page.getByRole('button', { name: 'Redo Insert System Solve Cell' }).click();
+  await page.getByRole('button', { name: 'Redo Edit System Solve Expression' }).click();
+  await page.getByRole('button', { name: 'Redo Edit System Solve Cell Variable List' }).click();
+  await pollFloatResult(0).toBeCloseTo(5, precision);
+
+  await page.getByRole('button', { name: 'Redo Add System Solve Cell Expression' }).click();
+  await page.getByRole('button', { name: 'Redo Edit System Solve Expression' }).click();
+  await page.getByRole('button', { name: 'Redo Edit System Solve Cell Variable List' }).click();
+  await pollFloatResult(0).toBeCloseTo(5, precision);
+  await pollFloatResult(1).toBeCloseTo(5, precision);
+
+  await page.getByRole('button', { name: 'Redo Add System Solve Cell Expression' }).click();
+  await page.getByRole('button', { name: 'Redo Edit System Solve Expression' }).click();
+  await page.getByRole('button', { name: 'Redo Delete System Solve Cell Expression' }).click();
+
+  await expect(page.locator('#redo')).toBeDisabled();
+  await pollFloatResult(0).toBeCloseTo(7, precision);
+  await pollFloatResult(1).toBeCloseTo(3, precision);
+});
+
+test('Test system solve selected solution and clamping undo/redo', async () => {
+  const pollFloatResult = (cellIndex) =>
+    expect.poll(async () => {
+      const text = await page
+        .locator(`#result-value-${cellIndex}`)
+        .evaluateAll((els) => els[0]?.textContent ?? '');
+      return parseLatexFloat(text);
+    });
+
+  await page.locator('#cell-0 >> math-field.editable').type('x=');
+  await page.keyboard.press('Escape');
+
+  await page.locator('#add-system-cell').click();
+
+  // 3-root system: solutions are 1[m], 2[m], 3[m]
+  await page.locator('#system-expression-1-0 math-field.editable').type('(x-1[m])*(x-2[m])*(x-3[m])=0');
+  await page.keyboard.press('Escape');
+
+  await page.locator('#system-parameterlist-1 math-field.editable').type('x');
+  await page.keyboard.press('Escape');
+
+  await pollFloatResult(0).toBeCloseTo(1, precision);
+  await expect(page.locator('#solution-radio-1-0')).toBeChecked();
+  await expect(page.locator('#solution-radio-1-2')).not.toBeChecked();
+
+  // 1. Select 3rd solution (index 2 -> x = 3[m])
+  await page.locator('#solution-radio-1-2').click();
+  await expect(page.locator('#solution-radio-1-2')).toBeChecked();
+  await pollFloatResult(0).toBeCloseTo(3, precision);
+
+  // 2. Replace with 2-root system (4[m], 8[m]) -> activeSolution clamps index 2 to 0 (4[m])
+  await page.locator('#system-expression-1-0 math-field.editable').click({ clickCount: 3 });
+  await page.locator('#system-expression-1-0 math-field.editable').type('(x-4[m])*(x-8[m])=0[m^2');
+  await page.keyboard.press('Escape');
+
+  await expect(page.locator('#solution-radio-1-2')).not.toBeAttached();
+  await expect(page.locator('#solution-radio-1-0')).toBeChecked();
+  await pollFloatResult(0).toBeCloseTo(4, precision);
+
+  // 3. Select 2nd solution (index 1 -> x = 8[m])
+  await page.locator('#solution-radio-1-1').click();
+  await expect(page.locator('#solution-radio-1-1')).toBeChecked();
+  await pollFloatResult(0).toBeCloseTo(8, precision);
+
+  // 4. Switch variable list to numerical solve near first root -> activeSolution clamps to 0 (4[m])
+  await page.locator('#system-parameterlist-1 math-field.editable').click({ clickCount: 3 });
+  await page.locator('#system-parameterlist-1 math-field.editable').type('x~3.5[m]');
+  await page.keyboard.press('Escape');
+
+  await expect(page.locator('#solution-radio-1-0')).not.toBeAttached();
+  await pollFloatResult(0).toBeCloseTo(4, precision);
+
+  // Undo 4: back to symbolic 'x' -> restores selectedSolution 1 (x = 8[m])
+  await page.getByRole('button', { name: 'Undo Edit System Solve Cell Variable List' }).click();
+  await expect(page.locator('#solution-radio-1-1')).toBeChecked();
+  await pollFloatResult(0).toBeCloseTo(8, precision);
+
+  // Undo 3: selectedSolution reverts 1 -> 2, which clamps to 0 on the 2-root system (x = 4[m])
+  await page.getByRole('button', { name: 'Undo Change System Solve Cell Selected Solution' }).click();
+  await expect(page.locator('#solution-radio-1-0')).toBeChecked();
+  await pollFloatResult(0).toBeCloseTo(4, precision);
+
+  // Undo 2: equation reverts to 3-root system -> un-clamps preserved selectedSolution 2 (x = 3[m])
+  await page.getByRole('button', { name: 'Undo Edit System Solve Expression' }).click();
+  await expect(page.locator('#solution-radio-1-2')).toBeChecked();
+  await pollFloatResult(0).toBeCloseTo(3, precision);
+
+  // Undo 1: selectedSolution reverts 2 -> 0 (x = 1[m])
+  await page.getByRole('button', { name: 'Undo Change System Solve Cell Selected Solution' }).click();
+  await expect(page.locator('#solution-radio-1-0')).toBeChecked();
+  await pollFloatResult(0).toBeCloseTo(1, precision);
+
+  // Redo 1..4
+  await page.getByRole('button', { name: 'Redo Change System Solve Cell Selected Solution' }).click();
+  await expect(page.locator('#solution-radio-1-2')).toBeChecked();
+  await pollFloatResult(0).toBeCloseTo(3, precision);
+
+  await page.getByRole('button', { name: 'Redo Edit System Solve Expression' }).click();
+  await expect(page.locator('#solution-radio-1-0')).toBeChecked();
+  await pollFloatResult(0).toBeCloseTo(4, precision);
+
+  await page.getByRole('button', { name: 'Redo Change System Solve Cell Selected Solution' }).click();
+  await expect(page.locator('#solution-radio-1-1')).toBeChecked();
+  await pollFloatResult(0).toBeCloseTo(8, precision);
+
+  await page.getByRole('button', { name: 'Redo Edit System Solve Cell Variable List' }).click();
+  await expect(page.locator('#redo')).toBeDisabled();
+  await expect(page.locator('#solution-radio-1-0')).not.toBeAttached();
+  await pollFloatResult(0).toBeCloseTo(4, precision);
+});
