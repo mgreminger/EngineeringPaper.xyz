@@ -2131,3 +2131,163 @@ test('Test system solve selected solution and clamping undo/redo', async () => {
   await expect(page.locator('#solution-radio-1-0')).not.toBeAttached();
   await pollFloatResult(0).toBeCloseTo(4, precision);
 });
+
+test('Test code cell undo/redo', async () => {
+  const modifierKey = (await page.evaluate('window.modifierKey')) === 'metaKey' ? 'Meta' : 'Control';
+
+  const pollFloatResult = (cellIndex) =>
+    expect.poll(async () => {
+      const text = await page
+        .locator(`#result-value-${cellIndex}`)
+        .evaluateAll((els) => els[0]?.textContent ?? '');
+      return parseLatexFloat(text);
+    });
+
+  await expect(page.locator('#save-sheet ~ div.dot')).not.toBeVisible();
+
+  // Cell 0 tests numeric/unit evaluation; Cell 1 tests symbolic evaluation for SymPy mode
+  await page.locator('#cell-0 >> math-field.editable').type('MyFunc(4[km])=');
+  await page.keyboard.press('Escape');
+
+  await page.locator('#add-math-cell').click();
+  await page.locator('#cell-1 >> math-field.editable').type('MyFunc(a)=');
+  await page.keyboard.press('Escape');
+
+  // 1. Insert Code Cell and wait for async CodeEditor import to mount
+  await page.locator('#add-code-cell').click();
+  const cmContent = page.locator('#cell-2 div.cm-content');
+  const funcDefField = page.locator('#cell-2 math-field.editable');
+  const sympyCheckbox = page.locator('#use-sympy-mode-2');
+  await expect(cmContent).toBeVisible();
+
+  // 2. Edit function definition to MyFunc([any])=[none]
+  await funcDefField.click({ clickCount: 3 });
+  await funcDefField.type('MyFunc([any])=[none]');
+  await page.keyboard.press('Escape');
+
+  // 3. Edit Python code (blur explicitly so focusout commits on all browsers)
+  await cmContent.click();
+  await cmContent.press(`${modifierKey}+a`);
+  await cmContent.press('Backspace');
+  await cmContent.type('def calculate(x):\nreturn 3*x');
+  await cmContent.blur();
+
+  await page.waitForSelector('.status-footer', { state: 'detached' });
+  await pollFloatResult(0).toBeCloseTo(12000, precision);
+  await expect(page.locator('#result-units-0')).toHaveText('');
+  await expect(page.locator('#result-value-1')).toContainText('MyFunc');
+  await expect(page.locator('#cell-2 pre')).not.toBeAttached();
+
+  // 4. Enable SymPy mode -> symbolic query MyFunc(a)= now evaluates to 3*a
+  await expect(sympyCheckbox).not.toBeChecked();
+  await sympyCheckbox.check();
+
+  await page.waitForSelector('.status-footer', { state: 'detached' });
+  await expect(sympyCheckbox).toBeChecked();
+  await pollFloatResult(0).toBeCloseTo(12000, precision);
+  await expect(page.locator('#result-value-1')).toHaveText(String.raw`3 \cdot a`);
+
+  // 5. Edit Python code again with stdout print
+  await cmContent.click();
+  await cmContent.press(`${modifierKey}+a`);
+  await cmContent.press('Backspace');
+  await cmContent.type("def calculate(x):\nprint('hi')\nreturn 5*x");
+  await cmContent.blur();
+
+  await page.waitForSelector('.status-footer', { state: 'detached' });
+  await expect(cmContent).toContainText('return 5*x');
+  await pollFloatResult(0).toBeCloseTo(20000, precision);
+  await expect(page.locator('#result-value-1')).toHaveText(String.raw`5 \cdot a`);
+  await expect(page.locator('#cell-2 pre')).toContainText('hi');
+
+  // 6. Disable SymPy mode -> MyFunc(a)= reverts to unevaluated symbolic function call
+  await sympyCheckbox.uncheck();
+
+  await page.waitForSelector('.status-footer', { state: 'detached' });
+  await expect(sympyCheckbox).not.toBeChecked();
+  await pollFloatResult(0).toBeCloseTo(20000, precision);
+  await expect(page.locator('#result-value-1')).toContainText('MyFunc');
+
+  // 7. Update function definition input/output units to MyFunc([km])=[s]
+  await funcDefField.click({ clickCount: 3 });
+  await funcDefField.type('MyFunc([km])=[s]');
+  await page.keyboard.press('Escape');
+
+  await page.waitForSelector('.status-footer', { state: 'detached' });
+  await pollFloatResult(0).toBeCloseTo(20, precision);
+  await expect(page.locator('#result-units-0')).toHaveText('s');
+  await expect(page.locator('#result-value-1')).toContainText('MyFunc');
+
+  // Undo all edits step-by-step
+  await page.getByRole('button', { name: 'Undo Edit Code Cell Function Definition' }).click();
+  await page.waitForSelector('.status-footer', { state: 'detached' });
+  await pollFloatResult(0).toBeCloseTo(20000, precision);
+  await expect(page.locator('#result-units-0')).toHaveText('');
+
+  await page.getByRole('button', { name: 'Undo Disable Code Cell SymPy Mode' }).click();
+  await page.waitForSelector('.status-footer', { state: 'detached' });
+  await expect(sympyCheckbox).toBeChecked();
+  await expect(page.locator('#result-value-1')).toHaveText(String.raw`5 \cdot a`);
+
+  await page.getByRole('button', { name: 'Undo Edit Code Cell Code' }).click();
+  await page.waitForSelector('.status-footer', { state: 'detached' });
+  await expect(cmContent).toContainText('return 3*x');
+  await expect(cmContent).not.toContainText('return 5*x');
+  await expect(page.locator('#cell-2 pre')).not.toBeAttached();
+  await pollFloatResult(0).toBeCloseTo(12000, precision);
+  await expect(page.locator('#result-value-1')).toHaveText(String.raw`3 \cdot a`);
+
+  await page.getByRole('button', { name: 'Undo Enable Code Cell SymPy Mode' }).click();
+  await page.waitForSelector('.status-footer', { state: 'detached' });
+  await expect(sympyCheckbox).not.toBeChecked();
+  await expect(page.locator('#result-value-1')).toContainText('MyFunc');
+
+  await page.getByRole('button', { name: 'Undo Edit Code Cell Code' }).click();
+  await page.waitForSelector('.status-footer', { state: 'detached' });
+  await expect(cmContent).not.toContainText('return 3*x');
+
+  await page.getByRole('button', { name: 'Undo Edit Code Cell Function Definition' }).click();
+  await page.getByRole('button', { name: 'Undo Insert Code Cell' }).click();
+  await expect(page.locator('#cell-2')).not.toBeAttached();
+
+  await page.getByRole('button', { name: 'Undo Edit Math Cell' }).click();
+  await page.getByRole('button', { name: 'Undo Insert Math Cell' }).click();
+  await page.getByRole('button', { name: 'Undo Edit Math Cell' }).click();
+
+  await page.waitForSelector('.status-footer', { state: 'detached' });
+  await expect(page.locator('#save-sheet ~ div.dot')).not.toBeVisible();
+
+  // Redo all edits back to final state
+  await page.getByRole('button', { name: 'Redo Edit Math Cell' }).click();
+  await page.getByRole('button', { name: 'Redo Insert Math Cell' }).click();
+  await page.getByRole('button', { name: 'Redo Edit Math Cell' }).click();
+  await page.getByRole('button', { name: 'Redo Insert Code Cell' }).click();
+  await expect(cmContent).toBeVisible();
+
+  await page.getByRole('button', { name: 'Redo Edit Code Cell Function Definition' }).click();
+  await page.getByRole('button', { name: 'Redo Edit Code Cell Code' }).click();
+  await page.waitForSelector('.status-footer', { state: 'detached' });
+  await expect(cmContent).toContainText('return 3*x');
+  await pollFloatResult(0).toBeCloseTo(12000, precision);
+
+  await page.getByRole('button', { name: 'Redo Enable Code Cell SymPy Mode' }).click();
+  await page.waitForSelector('.status-footer', { state: 'detached' });
+  await expect(sympyCheckbox).toBeChecked();
+  await expect(page.locator('#result-value-1')).toHaveText(String.raw`3 \cdot a`);
+
+  await page.getByRole('button', { name: 'Redo Edit Code Cell Code' }).click();
+  await page.waitForSelector('.status-footer', { state: 'detached' });
+  await expect(cmContent).toContainText('return 5*x');
+  await expect(page.locator('#cell-2 pre')).toContainText('hi');
+  await expect(page.locator('#result-value-1')).toHaveText(String.raw`5 \cdot a`);
+
+  await page.getByRole('button', { name: 'Redo Disable Code Cell SymPy Mode' }).click();
+  await expect(sympyCheckbox).not.toBeChecked();
+
+  await page.getByRole('button', { name: 'Redo Edit Code Cell Function Definition' }).click();
+  await expect(page.locator('#redo')).toBeDisabled();
+  await page.waitForSelector('.status-footer', { state: 'detached' });
+  await pollFloatResult(0).toBeCloseTo(20, precision);
+  await expect(page.locator('#result-units-0')).toHaveText('s');
+  await expect(page.locator('#result-value-1')).toContainText('MyFunc');
+});

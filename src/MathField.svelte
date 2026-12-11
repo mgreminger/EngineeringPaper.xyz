@@ -1,6 +1,6 @@
 <script module lang="ts">
   import { MathfieldElement } from "mathlive";
-  import appState from "./stores.svelte";
+  import appState, { getTopUndoEntry, amendUndoEntry } from "./stores.svelte";
   import { mathCellChanged, triggerSaveNeeded } from "./stores.svelte";
 
   MathfieldElement.fontsDirectory = `${window.location.protocol}//${window.location.host}/mathlive/fonts`;
@@ -231,8 +231,15 @@
     appState.activeMathField = mathLiveField;
   }
 
+  let focusOutPending = false;
+
   async function handleFocusOut() {
-    if (mathLiveField && !mathLiveField.hasFocus()) {
+    if (focusOutPending || !mathLiveField || mathLiveField.hasFocus()) {
+      return;
+    }
+
+    focusOutPending = true;
+    try {
       appState.activeMathField = null;
 
       if (parsingState.parsingError) {
@@ -240,28 +247,59 @@
         appState.resultsInvalid = true;
       }
 
-      const parseWasPending = parsingState.parsePending;
-
-      if (!parseWasPending && pendingNewLatex && mathLiveField) {
+      if (!parsingState.parsePending && pendingNewLatex) {
         isDirty = true;
         latex = newLatex;
         pendingNewLatex = false;
       }
 
-      if (isDirty && mathLiveField?.isConnected) {
+      const wasDirty = isDirty;
+      const prevTop = getTopUndoEntry();
+      if (isDirty && mathLiveField.isConnected) {
         isDirty = false;
         commit?.();
       }
+      const committedEntry = getTopUndoEntry() !== prevTop ? getTopUndoEntry() : undefined;
+      const latexAtCommit = latex;
 
-      if (parseWasPending) {
-        await setPendingLatex();
-        if (parsingState.parsingError) {
-          appState.resultsInvalid = true;
+      await tick();
+
+      let iterations = 0;
+      while (
+        (parsingState.parsePending || pendingNewLatex) &&
+        mathLiveField &&
+        !mathLiveField.hasFocus() &&
+        iterations++ < 5
+      ) {
+        if (parsingState.parsePending) {
+          await parsingPromise;
+          await tick();
         }
-      } else if (pendingNewLatex) {
-        await tick();
-        pendingNewLatex = false;
+        if (!parsingState.parsePending && pendingNewLatex && mathLiveField && !mathLiveField.hasFocus()) {
+          if (newLatex === latex) {
+            pendingNewLatex = false;
+            break;
+          }
+          await setPendingLatex();
+        }
       }
+
+      if (parsingState.parsingError) {
+        appState.resultsInvalid = true;
+      }
+
+      if (mathLiveField && !mathLiveField.hasFocus()) {
+        isDirty = false;
+        if (wasDirty && latex !== latexAtCommit && mathLiveField.isConnected) {
+          if (committedEntry) {
+            amendUndoEntry(committedEntry);
+          } else {
+            commit?.();
+          }
+        }
+      }
+    } finally {
+      focusOutPending = false;
     }
   }
 

@@ -28,8 +28,7 @@
     class?: string;
     shiftEnter?: () => void;
     modifierEnter?: () => void;
-    mathCellChanged: () => void;
-    triggerSaveNeeded: (pendingMathCellChange?: boolean) => void;
+    commit?: () => void;
   }
 
   let {
@@ -39,11 +38,12 @@
     neededPyodidePackages,
     shiftEnter,
     modifierEnter,
-    mathCellChanged, 
-    triggerSaveNeeded
+    commit
   }: Props = $props();
 
   let editor: EditorView;
+  let isDirty = false;
+  let updatingFromProp = false;
 
   let needsLinterRefresh = false;
 
@@ -58,13 +58,21 @@
   });
 
   $effect(() => {
-    if (editor && code !== lastKnownCode) {
-      editor.dispatch({
-        changes: { from: 0, to: editor.state.doc.length, insert: code }
-      });
-      lastKnownCode = code;
+    const incomingCode = code;
+    if (editor && incomingCode !== lastKnownCode) {
+      lastKnownCode = incomingCode;
+      isDirty = false;
+      updatingFromProp = true;
+      try {
+        editor.dispatch({
+          changes: { from: 0, to: editor.state.doc.length, insert: incomingCode }
+        });
+      } finally {
+        updatingFromProp = false;
+      }
     }
   });
+
   onMount(async () => {
     const errorLinter = linter(diagnostics, { needsRefresh: () => needsLinterRefresh, autoPanel: true});
     const autocompleteExtension = autocompletion({
@@ -79,9 +87,10 @@
         keymap.of([indentWithTab]),
         python(),
         EditorView.updateListener.of((viewUpdate) => {
-          if (viewUpdate.docChanged) {
+          if (viewUpdate.docChanged && !updatingFromProp) {
             code = viewUpdate.state.doc.toString();
             lastKnownCode = code;
+            isDirty = true;
           }
         }),
         errorLinter,
@@ -255,7 +264,29 @@
     }
 
     e.preventDefault();
-  } 
+  }
+
+  function handleFocusOut(e: FocusEvent) {
+    const wrapper = e.currentTarget as HTMLElement;
+    const nextFocused = e.relatedTarget as Node | null;
+
+    // Ignore focus moving internally (e.g., into the formula/link tooltip or toolbar)
+    if (nextFocused && wrapper.contains(nextFocused)) {
+      return;
+    }
+
+    // Defer briefly in case clicking a non-focusable toolbar button temporarily sets relatedTarget to null
+    queueMicrotask(() => {
+      if (!wrapper.isConnected || wrapper.contains(document.activeElement)) {
+        return;
+      }
+
+      if (isDirty) {
+        isDirty = false;
+        commit?.();
+      }
+    });
+  }
 
 </script>
 
@@ -274,6 +305,7 @@
 <div
   class={className}
   onkeydowncapture={handleKeydown}
+  onfocusout={handleFocusOut}
   bind:this={editorDiv}
 >
 </div>

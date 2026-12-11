@@ -1,5 +1,5 @@
 <script lang="ts">
-  import appState from "./stores.svelte";
+  import appState, { storeUndoDiff } from "./stores.svelte";
 
   import { onMount, tick, untrack } from "svelte";
 
@@ -124,7 +124,8 @@
     }
   }
 
-  function handleUpdate() {
+  function handleSympyModeUpdate() {
+    storeUndoDiff(`${codeCell.sympyMode ? "Enable" : "Disable"} Code Cell SymPy Mode`);
     triggerSaveNeeded();
     mathCellChanged();
   }
@@ -225,6 +226,7 @@
       bind:latex={codeCell.latex}
       type="code_func_def"
       bind:parsingState={parsingState}
+      commit={() => storeUndoDiff("Edit Code Cell Function Definition")}
     />
     {#if parsingState.parsingError}
       <TooltipIcon direction="right" align="end">
@@ -247,7 +249,7 @@
       id={`use-sympy-mode-${index}`}
       type="checkbox"
       bind:checked={codeCell.sympyMode}
-      onchange={handleUpdate}
+      onchange={handleSympyModeUpdate}
     />
     <label for={`use-sympy-mode-${index}`}>
       Use SymPy Mode
@@ -274,9 +276,8 @@
 	  bind:code={codeCell.code}
     {neededPyodidePackages}
     codeCellResult={codeCellResult}
-    mathCellChanged={mathCellChanged}
-    triggerSaveNeeded={triggerSaveNeeded}
     bind:this={codeEditor}
+    commit={() => storeUndoDiff("Edit Code Cell Code")}
   />
   {#if stdout}
     <pre class:hidden={appState.resultsInvalid}>{stdout}</pre>

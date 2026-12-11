@@ -308,6 +308,8 @@ export async function applySheetObject(sheet: Sheet, fromUndoRedo = false) {
   DataTableCell.nextInterpolationDefId = 1;
   DataTableCell.nextPolyfitDefId = 1;
 
+  CodeCell.nextFuncId = 1;
+
   appState.sheetId = sheet.sheetId;
   // old documents in database will not have the insertedSheets property
   appState.insertedSheets = sheet.insertedSheets ?? [];
@@ -488,6 +490,93 @@ export async function redo() {
   }
 }
 
+export function getTopUndoEntry(): UndoHistoryEntry | undefined {
+  return past[past.length - 1];
+}
+
+export function amendUndoEntry(entry: UndoHistoryEntry) {
+  if (applyingDiff || !lastSnapshot) return;
+  const idx = past.indexOf(entry);
+  if (idx === -1) return;
+
+  const currentSnapshot = getSheetObject(false);
+  const formatDiff = diffEngine.diff(lastSnapshot, currentSnapshot);
+  if (!formatDiff) return;
+
+  try {
+    // Fast path: no other undo entries were pushed while parsing finished
+    if (idx === past.length - 1) {
+      const prev = structuredClone(lastSnapshot);
+      diffEngine.unpatch(prev, entry.delta);
+      const mergedDelta = diffEngine.diff(prev, currentSnapshot);
+      if (mergedDelta) {
+        past[idx] = { delta: mergedDelta, description: entry.description };
+      } else {
+        past.pop();
+        if (unchangedUndoLength > past.length) {
+          unchangedUndoLength = -1;
+        }
+      }
+      lastSnapshot = currentSnapshot;
+      updateUndoState();
+      return;
+    }
+
+    // Slow path: another action ran before parsing finished; patch intermediate cells by cell.id
+    const lastCellsById = new Map(lastSnapshot.cells.map((c) => [c.id, c]));
+    const cellDiffsById = new Map<number, UndoHistoryEntry["delta"]>();
+    for (const currCell of currentSnapshot.cells) {
+      const prevCell = lastCellsById.get(currCell.id);
+      if (prevCell) {
+        const cellDelta = diffEngine.diff(prevCell, currCell);
+        if (cellDelta) {
+          cellDiffsById.set(currCell.id, cellDelta);
+        }
+      }
+    }
+
+    const snapshots: Sheet[] = [structuredClone(lastSnapshot)];
+    for (let i = past.length - 1; i >= idx; i--) {
+      const prev = structuredClone(snapshots[0]);
+      diffEngine.unpatch(prev, past[i].delta);
+      snapshots.unshift(prev);
+    }
+
+    for (let i = 1; i < snapshots.length - 1; i++) {
+      for (const cell of snapshots[i].cells) {
+        const cellDelta = cellDiffsById.get(cell.id);
+        if (cellDelta) {
+          diffEngine.patch(cell, structuredClone(cellDelta));
+        }
+      }
+    }
+    snapshots[snapshots.length - 1] = currentSnapshot;
+
+    const updatedEntries: UndoHistoryEntry[] = [];
+    for (let i = 0; i < snapshots.length - 1; i++) {
+      const delta = diffEngine.diff(snapshots[i], snapshots[i + 1]);
+      if (delta) {
+        updatedEntries.push({ delta, description: past[idx + i].description });
+      }
+    }
+
+    const removedCount = past.length - idx;
+    past.splice(idx, removedCount, ...updatedEntries);
+    const countDelta = updatedEntries.length - removedCount;
+    if (countDelta !== 0 && unchangedUndoLength > idx) {
+      unchangedUndoLength =
+        unchangedUndoLength >= idx + removedCount
+          ? unchangedUndoLength + countDelta
+          : -1;
+    }
+
+    lastSnapshot = currentSnapshot;
+    updateUndoState();
+  } catch (error) {
+    console.warn(`Error amending undo diff: ${error}`);
+    resetSheetUndoHistory();
+  }
+}
 
 export function incrementActiveCell() {
   if (appState.activeCell !== -1) {
