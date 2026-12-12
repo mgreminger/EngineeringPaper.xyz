@@ -22,21 +22,28 @@ test('Test keyboard shortcuts', async ({ browserName }) => {
   // add math cell with shift-Enter keyboard shortcut with now no cell selected
   await page.keyboard.press('Shift+Enter');
 
-  // add math cell with shift-Enter with first cell selected 
+  // add math cell with shift-Enter with first cell selected
+  await expect(page.locator('#cell-0')).toBeVisible();
   await page.keyboard.press('Shift+Enter');
 
   // add math cell with Enter shortcut from a math cell
+  await expect(page.locator('#cell-1')).toBeVisible();
   await page.keyboard.press('Enter');
 
   // select first cell using modifier-Uparrow shortcut
+  await expect(page.locator('#cell-2')).toBeVisible();
   await page.keyboard.press(modifierKey+"+ArrowUp");
+  await expect(page.locator('#cell-1:focus-within')).toHaveCount(1);
   await page.keyboard.press(modifierKey+"+ArrowUp");
+  await expect(page.locator('#cell-0:focus-within')).toHaveCount(1);
   await page.keyboard.type('x=2');
 
   await page.keyboard.press(modifierKey+"+ArrowDown");
+  await expect(page.locator('#cell-1:focus-within')).toHaveCount(1);
   await page.keyboard.type('y=3');
 
   await page.keyboard.press(modifierKey+"+ArrowDown");
+  await expect(page.locator('#cell-2:focus-within')).toHaveCount(1);
   await page.keyboard.type('x*y=');
 
   await page.waitForSelector('.status-footer', { state: 'detached'});
