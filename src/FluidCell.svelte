@@ -1,5 +1,5 @@
 <script lang="ts">
-  import appState from "./stores.svelte";
+  import appState, { triggerSaveNeeded, mathCellChanged, storeUndoDiff } from "./stores.svelte";
 
   import { unit } from 'mathjs';
 
@@ -29,22 +29,93 @@
   interface Props {
     index: number;
     fluidCell: FluidCell;
-    mathCellChanged: () => void;
-    triggerSaveNeeded: (pendingMathCellChange?: boolean) => void;
   }
 
   let {
     index,
     fluidCell,
-    mathCellChanged,
-    triggerSaveNeeded
   }: Props = $props();
 
   let containerDiv: HTMLDivElement;
   let fluidGroups: {category: string, keys: string[]}[] = $state([]);
   let mixtureComponents: [string, string][] = $state([]);
-  let outputMenuItems: {category: string, items: [string, string][]}[] = $state([]);
-  let inputMenuItems: {category: string, items: [string, string][]}[] = $state([]);
+  let { inputMenuItems, outputMenuItems } = $derived.by(() => {
+    const nextInputMenuItems: { category: string; items: [string, string][] }[] = [];
+    const nextOutputMenuItems: { category: string; items: [string, string][] }[] = [];
+
+    let previousOutputGroup = "";
+    let outputCollector: [string, string][] = [];
+    let previousInputGroup = "";
+    let inputCollector: [string, string][] = [];
+
+    if (fluidConfig.fluid === "HumidAir") {
+      for (const [key, category] of FluidCell.FLUID_HA_PROPS_PARAMETERS_ORDER) {
+        const parameter = FluidCell.FLUID_HA_PROPS_PARAMETERS.get(key);
+        if (parameter.output) {
+          if (category !== previousOutputGroup) {
+            previousOutputGroup = category;
+            outputCollector = [];
+            nextOutputMenuItems.push({ category, items: outputCollector });
+          }
+          outputCollector.push([
+            key,
+            parameter.units
+              ? `${parameter.idName} - ${parameter.description} - [${parameter.units}]`
+              : `${parameter.idName} - ${parameter.description}`,
+          ]);
+        }
+        if (parameter.input) {
+          if (category !== previousInputGroup) {
+            previousInputGroup = category;
+            inputCollector = [];
+            nextInputMenuItems.push({ category, items: inputCollector });
+          }
+          inputCollector.push([
+            key,
+            parameter.units
+              ? `${parameter.idName} - ${parameter.description} - [${parameter.units}]`
+              : `${parameter.idName} - ${parameter.description}`,
+          ]);
+        }
+      }
+    } else {
+      const isIncompressible = FluidCell.FLUIDS.get(fluidConfig.fluid)?.incompressible;
+      for (const [key, category] of FluidCell.FLUID_PROPS_PARAMETERS_ORDER) {
+        const parameter = FluidCell.FLUID_PROPS_PARAMETERS.get(key);
+        const validOutput = isIncompressible ? parameter.incompressibleOutput : parameter.output;
+        const validInput = isIncompressible ? parameter.incompressibleInput : parameter.input;
+
+        if (validOutput) {
+          if (category !== previousOutputGroup) {
+            previousOutputGroup = category;
+            outputCollector = [];
+            nextOutputMenuItems.push({ category, items: outputCollector });
+          }
+          outputCollector.push([
+            key,
+            parameter.units
+              ? `${parameter.idName} - ${parameter.description} - [${parameter.units}]`
+              : `${parameter.idName} - ${parameter.description}`,
+          ]);
+        }
+        if (validInput) {
+          if (category !== previousInputGroup) {
+            previousInputGroup = category;
+            inputCollector = [];
+            nextInputMenuItems.push({ category, items: inputCollector });
+          }
+          inputCollector.push([
+            key,
+            parameter.units
+              ? `${parameter.idName} - ${parameter.description} - [${parameter.units}]`
+              : `${parameter.idName} - ${parameter.description}`,
+          ]);
+        }
+      }
+    }
+
+    return { inputMenuItems: nextInputMenuItems, outputMenuItems: nextOutputMenuItems };
+  });
 
   let fluidConfig = $derived(fluidCell.useSheetFluid ? appState.config.fluidConfig : fluidCell.fluidConfig);
 
@@ -101,8 +172,6 @@
       focus();
     }
     getFluidGroups();
-    getMenuItems();
-    errorCheck(appState.config.fluidConfig);
   });
 
   function focus() {
@@ -118,12 +187,14 @@
     errorCheck(appState.config.fluidConfig);
   }
 
-  function handleUpdate() {
+  function handleUpdate(description: string) {
     clampConcentration();
-    getMenuItems();
+    resetInvalidParameters();
     fluidCell.nameLatex = fluidCell.getSuggestedName(appState.config.fluidConfig);
     errorCheck(appState.config.fluidConfig);
     appState.cells[index] = appState.cells[index];
+
+    storeUndoDiff(description);
 
     triggerSaveNeeded();
     mathCellChanged();
@@ -134,7 +205,7 @@
       fluidCell.useFluidInName = false;
     }
 
-    handleUpdate();
+    handleUpdate(fluidCell.useSheetFluid ? "Fluid Cell Enable Use Sheet Fluid" : "Fluid Cell Disable Use Sheet Fluid");
   }
 
   function getFluidGroups() {
@@ -156,140 +227,43 @@
     }
   }
 
-  function getMenuItems() {
-    inputMenuItems = [];
-    outputMenuItems = [];
-
-    let previousOutputGroup = "";
-    let outputCollector: [string, string][] = [];
-    let previousInputGroup = "";
-    let inputCollector: [string, string][] = [];
-
+  function resetInvalidParameters() {
     if (fluidConfig.fluid === "HumidAir") {
-      for (const [key, category] of FluidCell.FLUID_HA_PROPS_PARAMETERS_ORDER) {
-        const parameter = FluidCell.FLUID_HA_PROPS_PARAMETERS.get(key);
-        if (parameter.output) {
-          if (category !== previousOutputGroup) {
-            previousOutputGroup = category;
-            outputCollector = [];
-            outputMenuItems.push({category: category, items: outputCollector})
-          }
-          if (parameter.units) {
-            outputCollector.push([key, `${parameter.idName} - ${parameter.description} - [${parameter.units}]`]);
-          } else {
-            outputCollector.push([key, `${parameter.idName} - ${parameter.description}`]);
-          }
-        }
-        if (parameter.input) {
-          if (category !== previousInputGroup) {
-            previousInputGroup = category;
-            inputCollector = [];
-            inputMenuItems.push({category: category, items: inputCollector})
-          }
-          if (parameter.units) {
-            inputCollector.push([key, `${parameter.idName} - ${parameter.description} - [${parameter.units}]`]);
-          } else {
-            inputCollector.push([key, `${parameter.idName} - ${parameter.description}`]);
-          }
-        }
+      if (
+        !FluidCell.FLUID_HA_PROPS_PARAMETERS.get(fluidCell.output)?.output ||
+        !FluidCell.FLUID_HA_PROPS_PARAMETERS.get(fluidCell.input1)?.input ||
+        !FluidCell.FLUID_HA_PROPS_PARAMETERS.get(fluidCell.input2)?.input ||
+        !FluidCell.FLUID_HA_PROPS_PARAMETERS.get(fluidCell.input3)?.input
+      ) {
+        fluidCell.output = "H";
+        fluidCell.input1 = "T";
+        fluidCell.input2 = "W";
+        fluidCell.input3 = "P";
       }
-
-      if (!FluidCell.FLUID_HA_PROPS_PARAMETERS.has(fluidCell.output) ||
-          !FluidCell.FLUID_HA_PROPS_PARAMETERS.get(fluidCell.output).output ||
-          !FluidCell.FLUID_HA_PROPS_PARAMETERS.has(fluidCell.input1) ||
-          !FluidCell.FLUID_HA_PROPS_PARAMETERS.get(fluidCell.input1).input ||
-          !FluidCell.FLUID_HA_PROPS_PARAMETERS.has(fluidCell.input2) ||
-          !FluidCell.FLUID_HA_PROPS_PARAMETERS.get(fluidCell.input2).input ||
-          !FluidCell.FLUID_HA_PROPS_PARAMETERS.has(fluidCell.input3) ||
-          !FluidCell.FLUID_HA_PROPS_PARAMETERS.get(fluidCell.input3).input) {
-        fluidCell.output = 'H';
-        fluidCell.input1 = 'T';
-        fluidCell.input2 = 'W';
-        fluidCell.input3 = 'P';
+    } else if (FluidCell.FLUIDS.get(fluidConfig.fluid)?.incompressible) {
+      if (
+        !FluidCell.FLUID_PROPS_PARAMETERS.get(fluidCell.output)?.incompressibleOutput ||
+        !FluidCell.FLUID_PROPS_PARAMETERS.get(fluidCell.input1)?.incompressibleInput ||
+        !FluidCell.FLUID_PROPS_PARAMETERS.get(fluidCell.input2)?.incompressibleInput
+      ) {
+        fluidCell.output = "D";
+        fluidCell.input1 = "T";
+        fluidCell.input2 = "P";
       }
-
-    } else if (FluidCell.FLUIDS.get(fluidConfig.fluid).incompressible) {
-      for (const [key, category] of FluidCell.FLUID_PROPS_PARAMETERS_ORDER) {
-        const parameter = FluidCell.FLUID_PROPS_PARAMETERS.get(key);
-        if (parameter.incompressibleOutput) {
-          if (category !== previousOutputGroup) {
-            previousOutputGroup = category;
-            outputCollector = [];
-            outputMenuItems.push({category: category, items: outputCollector})
-          }
-          if (parameter.units) {
-            outputCollector.push([key, `${parameter.idName} - ${parameter.description} - [${parameter.units}]`]);
-          } else {
-            outputCollector.push([key, `${parameter.idName} - ${parameter.description}`]);
-          }
-        }
-        if (parameter.incompressibleInput) {
-          if (category !== previousInputGroup) {
-            previousInputGroup = category;
-            inputCollector = [];
-            inputMenuItems.push({category: category, items: inputCollector})
-          }
-          if (parameter.units) {
-            inputCollector.push([key, `${parameter.idName} - ${parameter.description} - [${parameter.units}]`]);
-          } else {
-            inputCollector.push([key, `${parameter.idName} - ${parameter.description}`]);
-          }
-        }
-      }
-
-      if (!FluidCell.FLUID_PROPS_PARAMETERS.has(fluidCell.output) ||
-          !FluidCell.FLUID_PROPS_PARAMETERS.get(fluidCell.output).incompressibleOutput ||
-          !FluidCell.FLUID_PROPS_PARAMETERS.has(fluidCell.input1) ||
-          !FluidCell.FLUID_PROPS_PARAMETERS.get(fluidCell.input1).incompressibleInput ||
-          !FluidCell.FLUID_PROPS_PARAMETERS.has(fluidCell.input2) ||
-          !FluidCell.FLUID_PROPS_PARAMETERS.get(fluidCell.input2).incompressibleInput) {
-        fluidCell.output = 'D';
-        fluidCell.input1 = 'T';
-        fluidCell.input2 = 'P';
-      }
-
-    } else {
-      for (const [key, category] of FluidCell.FLUID_PROPS_PARAMETERS_ORDER) {
-        const parameter = FluidCell.FLUID_PROPS_PARAMETERS.get(key);
-        if (parameter.output) {
-          if (category !== previousOutputGroup) {
-            previousOutputGroup = category;
-            outputCollector = [];
-            outputMenuItems.push({category: category, items: outputCollector})
-          }
-          if (parameter.units) {
-            outputCollector.push([key, `${parameter.idName} - ${parameter.description} - [${parameter.units}]`]);
-          } else {
-            outputCollector.push([key, `${parameter.idName} - ${parameter.description}`]);
-          }
-        }
-        if (parameter.input) {
-          if (category !== previousInputGroup) {
-            previousInputGroup = category;
-            inputCollector = [];
-            inputMenuItems.push({category: category, items: inputCollector})
-          }
-          if (parameter.units) {
-            inputCollector.push([key, `${parameter.idName} - ${parameter.description} - [${parameter.units}]`]);
-          } else {
-            inputCollector.push([key, `${parameter.idName} - ${parameter.description}`]);
-          }
-        }
-      }
-
-      if (!FluidCell.FLUID_PROPS_PARAMETERS.has(fluidCell.output) ||
-          !FluidCell.FLUID_PROPS_PARAMETERS.get(fluidCell.output).output ||
-          !FluidCell.FLUID_PROPS_PARAMETERS.has(fluidCell.input1) ||
-          !FluidCell.FLUID_PROPS_PARAMETERS.get(fluidCell.input1).input ||
-          !FluidCell.FLUID_PROPS_PARAMETERS.has(fluidCell.input2) ||
-          !FluidCell.FLUID_PROPS_PARAMETERS.get(fluidCell.input2).input) {
-        fluidCell.output = 'D';
-        fluidCell.input1 = 'T';
-        fluidCell.input2 = 'P';
-      }
-
+    } else if (
+      !FluidCell.FLUID_PROPS_PARAMETERS.get(fluidCell.output)?.output ||
+      !FluidCell.FLUID_PROPS_PARAMETERS.get(fluidCell.input1)?.input ||
+      !FluidCell.FLUID_PROPS_PARAMETERS.get(fluidCell.input2)?.input
+    ) {
+      fluidCell.output = "D";
+      fluidCell.input1 = "T";
+      fluidCell.input2 = "P";
     }
   }
+
+  $effect(() => {
+    errorCheck(appState.config.fluidConfig);
+  });
 
   function clampConcentration() {
     if (FluidCell.FLUIDS.get(fluidConfig.fluid)?.incompressibleMixture) {
@@ -530,7 +504,7 @@
   function deleteRow(index: number) {
     fluidConfig.customMixture = [...fluidConfig.customMixture.slice(0,index),
                                  ...fluidConfig.customMixture.slice(index+1)];
-    handleUpdate();
+    handleUpdate("Delete Fluid Cell Custom Mixture Row");
   }
 
   function addRow() {
@@ -538,7 +512,7 @@
     const moleFraction = 1.0-total > 0.0 ? 1.0-total : 0.0;
 
     fluidConfig.customMixture = [...fluidConfig.customMixture, {fluid: "", moleFraction}];
-    handleUpdate();
+    handleUpdate("Add Fluid Cell Custom Mixture Row");
   }
 
   $effect(() => {
@@ -612,7 +586,7 @@
       <select
         id={`fluid-selector-${index}`}
         bind:value={fluidConfig.fluid}
-        onchange={handleUpdate}
+        onchange={() => handleUpdate("Change Fluid Cell Fluid")}
       >
         {#each fluidGroups as value (value.category)}
           <optgroup label={value.category}>
@@ -633,7 +607,7 @@
         </label>
         <input
           bind:value={fluidConfig.incompMixConc}
-          oninput={handleUpdate}
+          oninput={() => handleUpdate("Edit Fluid Cell Solution Concentration")}
           id={`concentration-input-${index}`}
           min={FluidCell.FLUIDS.get(fluidConfig.fluid).minConcentration}
           max={FluidCell.FLUIDS.get(fluidConfig.fluid).maxConcentration}
@@ -671,7 +645,7 @@
           <select
             id={`fluid-component-selector-${index}-${i}`}
             bind:value={component.fluid}
-            onchange={handleUpdate}
+            onchange={() => handleUpdate("Change Fluid Cell Mixture Component")}
           >
             {#each mixtureComponents as [key, description] (key)}
               <option value={key}>
@@ -689,7 +663,7 @@
             <input
               id={`fluid-component-mole-fraction-${index}-${i}`}
               bind:value={component.moleFraction}
-              oninput={handleUpdate}
+              oninput={() => handleUpdate("Change Fluid Cell Mixture Component Mole Fraction")}
               min="0.0"
               max="1.0"
               step="0.01"
@@ -726,7 +700,7 @@
     <select
       id={`output-selector-${index}`}
       bind:value={fluidCell.output}
-      onchange={handleUpdate}
+      onchange={() => handleUpdate("Change Fluid Cell Output")}
     >
       {#each outputMenuItems as value (value.category)}
         <optgroup label={value.category}>
@@ -749,7 +723,7 @@
       disabled={FluidCell.FLUID_PROPS_PARAMETERS.get(fluidCell.output)?.trivial}
       id={`input1-selector-${index}`}
       bind:value={fluidCell.input1}
-      onchange={handleUpdate}
+      onchange={() => handleUpdate("Change Fluid Cell Input 1")}
     >
       {#each inputMenuItems as value (value.category)}
         <optgroup label={value.category}>
@@ -771,7 +745,7 @@
       disabled={FluidCell.FLUID_PROPS_PARAMETERS.get(fluidCell.output)?.trivial}
       id={`input2-selector-${index}`}
       bind:value={fluidCell.input2}
-      onchange={handleUpdate}
+      onchange={() => handleUpdate("Change Fluid Cell Input 2")}
     >
       {#each inputMenuItems as value (value.category)}
         <optgroup label={value.category}>
@@ -793,7 +767,7 @@
       <select
         id={`input3-selector-${index}`}
         bind:value={fluidCell.input3}
-        onchange={handleUpdate}
+        onchange={() => handleUpdate("Change Fluid Cell Input 3")}
       >
         {#each inputMenuItems as value (value.category)}
           <optgroup label={value.category}>
@@ -820,6 +794,7 @@
         bind:latex={fluidCell.nameLatex}
         bind:parsingState={parsingState}
         bind:this={mathFieldElement}
+        commit={() => storeUndoDiff(`Edit Fluid Cell ${FluidCell.FLUID_PROPS_PARAMETERS.get(fluidCell.output)?.trivial ? "Constant" : "Function"} Name`)}
       />
       {#if fluidCell.error}
         {#if !parsingState.parsingError || !parsingState.parsePending}
@@ -837,7 +812,7 @@
           id={`use-fluid-name-in-symbol-${index}`}
           type="checkbox"
           bind:checked={fluidCell.useFluidInName}
-          onchange={handleUpdate}
+          onchange={() => handleUpdate(`${fluidCell.useFluidInName ? "Enable" : "Disable"} Using Fluid Name in Fluid Cell ${FluidCell.FLUID_PROPS_PARAMETERS.get(fluidCell.output)?.trivial ? "Constant" : "Function"} Name`)}
         />
         <label for={`use-fluid-name-in-symbol-${index}`}>
           {`Use fluid name in ${FluidCell.FLUID_PROPS_PARAMETERS.get(fluidCell.output)?.trivial ? "constant" : "function"} name`}

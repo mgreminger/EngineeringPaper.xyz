@@ -334,16 +334,12 @@
       />
     {:else if cell instanceof FluidCell}
       <FluidCellElement
-        {mathCellChanged}
-        {triggerSaveNeeded}
         bind:this={cellElement}
         index={index}
         fluidCell={cell}
       />
     {:else if cell instanceof CodeCell}
       <CodeCellElement
-        {mathCellChanged}
-        {triggerSaveNeeded}
         bind:this={cellElement}
         index={index}
         codeCell={cell}
@@ -351,8 +347,6 @@
     {:else if cell instanceof InsertCell}
       <InsertCellElement
         {insertSheet}
-        {mathCellChanged}
-        {triggerSaveNeeded}
         bind:this={cellElement}
         index={index}
         insertCell={cell}

@@ -17,7 +17,7 @@ export type FluidFunction = {
 };
 
 export default class FluidCell extends BaseCell {
-  readonly description = "Fluid Property Cell";
+  readonly description = "Fluid Properties Cell";
 
   static FLUIDS: FluidConstants["FLUIDS"];
   static FLUID_PROPS_PARAMETERS: FluidConstants["FLUID_PROPS_PARAMETERS"];
@@ -49,7 +49,7 @@ export default class FluidCell extends BaseCell {
       this.nameLatex = this.getSuggestedName(sheetFluidConfig);
     } else {
       this.fluidConfig = getDefaultFluidConfig();
-      this.fluidConfig = arg.fluidConfig;
+      this.fluidConfig = structuredClone(arg.fluidConfig);
       this.useSheetFluid = arg.useSheetFluid;
       this.useFluidInName = arg.useFluidInName;
       this.output = arg.output;
@@ -75,7 +75,7 @@ export default class FluidCell extends BaseCell {
     return {
       type: "fluid",
       id: this.id,
-      fluidConfig: this.fluidConfig,
+      fluidConfig: $state.snapshot(this.fluidConfig),
       useSheetFluid: this.useSheetFluid,
       useFluidInName: this.useFluidInName,
       output: this.output,

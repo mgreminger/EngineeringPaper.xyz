@@ -1,5 +1,5 @@
 <script lang="ts">
-  import appState, { storeUndoDiff } from "./stores.svelte";
+  import appState, { storeUndoDiff, triggerSaveNeeded, mathCellChanged } from "./stores.svelte";
 
   import { onMount, tick, untrack } from "svelte";
 
@@ -27,15 +27,11 @@
   interface Props {
     index: number;
     codeCell: CodeCell;
-    mathCellChanged: () => void;
-    triggerSaveNeeded: (pendingMathCellChange?: boolean) => void;
   }
 
   let {
     index,
     codeCell,
-    mathCellChanged,
-    triggerSaveNeeded
   }: Props = $props();
 
   let codeEditor: import("./CodeEditor.svelte").default;

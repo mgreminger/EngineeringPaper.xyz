@@ -2291,3 +2291,329 @@ test('Test code cell undo/redo', async () => {
   await expect(page.locator('#result-units-0')).toHaveText('s');
   await expect(page.locator('#result-value-1')).toContainText('MyFunc');
 });
+
+test('Test fluid cell function, fluid model, and inputs/outputs undo/redo', async () => {
+  const pollFloatResult = (cellIndex) =>
+    expect.poll(async () => {
+      const text = await page
+        .locator(`#result-value-${cellIndex}`)
+        .evaluateAll((els) => els[0]?.textContent ?? '');
+      return parseLatexFloat(text);
+    });
+
+  await expect(page.locator('#save-sheet ~ div.dot')).not.toBeVisible();
+
+  // Set up downstream math cells for each stage so FluidCell edits are contiguous on the undo stack
+  await page.locator('#cell-0 >> math-field.editable').type('WaterDGivenTP(20[degC],1[atm])=');
+  await page.keyboard.press('Escape');
+
+  await page.locator('#add-math-cell').click();
+  await page.locator('#cell-1 >> math-field.editable').type('VGivenTP(20[degC],1[atm])=');
+  await page.keyboard.press('Escape');
+
+  await page.locator('#add-math-cell').click();
+  await page.locator('#cell-2 >> math-field.editable').type('CustomV(20[degC],1[atm])=');
+  await page.keyboard.press('Escape');
+
+  await page.locator('#add-math-cell').click();
+  await page.locator('#cell-3 >> math-field.editable').type('HumidAirTwbGivenPRhT(1[atm],0.5,75[degF])=');
+  await page.keyboard.press('Escape');
+
+  // 1. Insert Fluid Cell (defaults to Water, D given T and P -> WaterDGivenTP)
+  await page.locator('#add-fluid-cell').click();
+  await page.waitForSelector('text=Updating...', { state: 'detached' });
+  await pollFloatResult(0).toBeCloseTo(998.207150467928, precision);
+
+  // 2. Change Output to Viscosity (WaterVGivenTP)
+  await page.locator('#output-selector-4').selectOption({ label: 'V - Viscosity - [Pa s]' });
+  await page.waitForSelector('text=Updating...', { state: 'detached' });
+  await expect(page.locator('#result-value-0')).toContainText('WaterDGivenTP');
+
+  // 3. Disable "Use fluid name in function name" (VGivenTP)
+  await page.locator('#use-fluid-name-in-symbol-4').uncheck();
+  await page.waitForSelector('text=Updating...', { state: 'detached' });
+  await pollFloatResult(1).toBeCloseTo(0.00100159614312059, precision);
+
+  // 4. Re-enable "Use fluid name in function name" (WaterVGivenTP)
+  await page.locator('#use-fluid-name-in-symbol-4').check();
+  await page.waitForSelector('text=Updating...', { state: 'detached' });
+  await expect(page.locator('#result-value-1')).toContainText('VGivenTP');
+
+  // 5. Edit custom Function Name to CustomV
+  await page.locator('#fluid-symbol-4 math-field.editable').click({ clickCount: 3 });
+  await page.locator('#fluid-symbol-4 math-field.editable').type('CustomV');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('text=Updating...', { state: 'detached' });
+  await pollFloatResult(2).toBeCloseTo(0.00100159614312059, precision);
+
+  // 6. Change Fluid to HumidAir (resets to H given T, W, P -> HumidAirHGivenTWP)
+  await page.locator('#fluid-selector-4').selectOption('HumidAir');
+  await expect(page.locator('#input3-selector-4')).toHaveValue('P');
+  await page.waitForSelector('text=Updating...', { state: 'detached' });
+  await expect(page.locator('#result-value-2')).toContainText('CustomV');
+
+  // 7. Change Output to Wet-Bulb Temperature (Twb)
+  await page.locator('#output-selector-4').selectOption({ label: 'Twb - Wet-Bulb Temperature - [K]' });
+
+  // 8. Change Input 1 to P (conflicts with Input 3 = P -> validation error)
+  await page.locator('#input1-selector-4').selectOption('P');
+  await expect(page.locator('#cell-4 div.error')).toContainText('Three unique inputs are required');
+
+  // 9. Change Input 2 to Rh (still conflicts on Input 1 == Input 3 == P)
+  await page.locator('#input2-selector-4').selectOption({ label: 'Rh - Relative humidity in [0, 1]' });
+  await expect(page.locator('#cell-4 div.error')).toContainText('Three unique inputs are required');
+
+  // 10. Change Input 3 to T -> resolves conflict and defines HumidAirTwbGivenPRhT (62.5467 degF = 290.1204 K)
+  await page.locator('#input3-selector-4').selectOption('T');
+  await expect(page.locator('#cell-4 div.error')).not.toBeAttached();
+  await page.waitForSelector('text=Updating...', { state: 'detached' });
+  await pollFloatResult(3).toBeCloseTo(290.1203921799679, precision-1);
+  await expect(page.locator('#result-units-3')).toHaveText('K');
+
+  // Undo FluidCell checkpoints 10..1
+  await page.getByRole('button', { name: 'Undo Change Fluid Cell Input 3' }).click();
+  await expect(page.locator('#cell-4 div.error')).toContainText('Three unique inputs are required');
+
+  await page.getByRole('button', { name: 'Undo Change Fluid Cell Input 2' }).click();
+  await expect(page.locator('#input2-selector-4')).toHaveValue('W');
+
+  await page.getByRole('button', { name: 'Undo Change Fluid Cell Input 1' }).click();
+  await expect(page.locator('#cell-4 div.error')).not.toBeAttached();
+  await expect(page.locator('#input1-selector-4')).toHaveValue('T');
+
+  await page.getByRole('button', { name: 'Undo Change Fluid Cell Output' }).click();
+  await expect(page.locator('#output-selector-4')).toHaveValue('H');
+
+  await page.getByRole('button', { name: 'Undo Change Fluid Cell Fluid' }).click();
+  await expect(page.locator('#fluid-selector-4')).toHaveValue('Water');
+  await expect(page.locator('#input3-selector-4')).not.toBeAttached();
+  await expect(page.locator('#output-selector-4')).toHaveValue('V');
+  await pollFloatResult(2).toBeCloseTo(0.00100159614312059, precision);
+
+  await page.getByRole('button', { name: 'Undo Edit Fluid Cell Function Name' }).click();
+  await expect(page.locator('#result-value-2')).toContainText('CustomV');
+
+  await page.getByRole('button', { name: 'Undo Enable Using Fluid Name in Fluid Cell Function Name' }).click();
+  await expect(page.locator('#use-fluid-name-in-symbol-4')).not.toBeChecked();
+  await pollFloatResult(1).toBeCloseTo(0.00100159614312059, precision);
+
+  await page.getByRole('button', { name: 'Undo Disable Using Fluid Name in Fluid Cell Function Name' }).click();
+  await expect(page.locator('#use-fluid-name-in-symbol-4')).toBeChecked();
+  await expect(page.locator('#result-value-1')).toContainText('VGivenTP');
+
+  await page.getByRole('button', { name: 'Undo Change Fluid Cell Output' }).click();
+  await expect(page.locator('#output-selector-4')).toHaveValue('D');
+  await pollFloatResult(0).toBeCloseTo(998.207150467928, precision);
+
+  await page.getByRole('button', { name: "Undo Insert Fluid Properties Cell" }).click();
+  await expect(page.locator('#cell-4')).not.toBeAttached();
+
+  // Undo math cell setup back to clean sheet
+  for (let i = 0; i < 3; i++) {
+    await page.getByRole('button', { name: 'Undo Edit Math Cell' }).click();
+    await page.getByRole('button', { name: 'Undo Insert Math Cell' }).click();
+  }
+  await page.getByRole('button', { name: 'Undo Edit Math Cell' }).click();
+
+  await page.waitForSelector('text=Updating...', { state: 'detached' });
+  await expect(page.locator('#save-sheet ~ div.dot')).not.toBeVisible();
+
+  // Redo all edits back to final state
+  await page.getByRole('button', { name: 'Redo Edit Math Cell' }).click();
+  for (let i = 0; i < 3; i++) {
+    await page.getByRole('button', { name: 'Redo Insert Math Cell' }).click();
+    await page.getByRole('button', { name: 'Redo Edit Math Cell' }).click();
+  }
+
+  await page.getByRole('button', { name: "Redo Insert Fluid Properties Cell" }).click();
+  await pollFloatResult(0).toBeCloseTo(998.207150467928, precision);
+
+  await page.getByRole('button', { name: 'Redo Change Fluid Cell Output' }).click();
+  await page.getByRole('button', { name: 'Redo Disable Using Fluid Name in Fluid Cell Function Name' }).click();
+  await pollFloatResult(1).toBeCloseTo(0.00100159614312059, precision);
+
+  await page.getByRole('button', { name: 'Redo Enable Using Fluid Name in Fluid Cell Function Name' }).click();
+  await page.getByRole('button', { name: 'Redo Edit Fluid Cell Function Name' }).click();
+  await pollFloatResult(2).toBeCloseTo(0.00100159614312059, precision);
+
+  await page.getByRole('button', { name: 'Redo Change Fluid Cell Fluid' }).click();
+  await page.getByRole('button', { name: 'Redo Change Fluid Cell Output' }).click();
+  await page.getByRole('button', { name: 'Redo Change Fluid Cell Input 1' }).click();
+  await page.getByRole('button', { name: 'Redo Change Fluid Cell Input 2' }).click();
+  await page.getByRole('button', { name: 'Redo Change Fluid Cell Input 3' }).click();
+
+  await expect(page.locator('#redo')).toBeDisabled();
+  await expect(page.locator('#cell-4 div.error')).not.toBeAttached();
+  await pollFloatResult(3).toBeCloseTo(290.1203921799679, precision-1);
+});
+
+test('Test fluid cell sheet fluid, concentration, constant name, and custom mixture undo/redo', async () => {
+  const pollFloatResult = (cellIndex) =>
+    expect.poll(async () => {
+      const text = await page
+        .locator(`#result-value-${cellIndex}`)
+        .evaluateAll((els) => els[0]?.textContent ?? '');
+      return parseLatexFloat(text);
+    });
+
+  await expect(page.locator('#save-sheet ~ div.dot')).not.toBeVisible();
+
+  await page.locator('#cell-0 >> math-field.editable').type('DGivenTP(20[degC],1[atm])=');
+  await page.keyboard.press('Escape');
+
+  await page.locator('#add-math-cell').click();
+  await page.locator('#cell-1 >> math-field.editable').type('MolarMass=');
+  await page.keyboard.press('Escape');
+
+  await page.locator('#add-math-cell').click();
+  await page.locator('#cell-2 >> math-field.editable').type('AirMM=');
+  await page.keyboard.press('Escape');
+
+  // 1. Insert Fluid Cell
+  await page.locator('#add-fluid-cell').click();
+
+  // 2. Enable Use sheet fluid (switches symbol from WaterDGivenTP -> DGivenTP on sheet Water)
+  await page.locator('#use-sheet-fluid-3').check();
+  await pollFloatResult(0).toBeCloseTo(998.207150467928, precision);
+
+  // 3. Change sheet fluid to Ethylene Glycol - aq
+  await page.locator('#fluid-selector-3').selectOption({ label: 'Ethylene Glycol - aq' });
+  const initialConc = await page.locator('#concentration-input-3').inputValue();
+
+  // 4. Edit solution concentration to 0.3
+  await page.locator('#concentration-input-3').fill('0.3');
+  await pollFloatResult(0).toBeCloseTo(1038.04550699919, precision);
+
+  // 5. Disable Use sheet fluid (reverts cell to its local Water config while keeping DGivenTP)
+  await page.locator('#use-sheet-fluid-3').uncheck();
+  await expect(page.locator('#concentration-input-3')).not.toBeAttached();
+  await pollFloatResult(0).toBeCloseTo(998.207150467928, precision);
+
+  // 6. Re-enable Use sheet fluid (reconnects to Ethylene Glycol - aq at 0.3)
+  await page.locator('#use-sheet-fluid-3').check();
+  await expect(page.locator('#concentration-input-3')).toHaveValue('0.3');
+  await pollFloatResult(0).toBeCloseTo(1038.04550699919, precision);
+
+  // 7. Switch sheet fluid to CustomMixture and 8. Select trivial constant output MolarMass
+  await page.locator('#fluid-selector-3').selectOption('CustomMixture');
+  await page.locator('#output-selector-3').selectOption({ label: 'MolarMass - Molar mass - [kg/mol]' });
+
+  // 9..12. Configure Argon (0.0092) + Nitrogen (0.7812) -> incomplete sum triggers error
+  await page.locator('#fluid-component-selector-3-0').selectOption({ label: 'Argon' });
+  await page.locator('#fluid-component-mole-fraction-3-0').fill('0.0092');
+  await page.locator('#fluid-component-selector-3-1').selectOption({ label: 'Nitrogen' });
+  await page.locator('#fluid-component-mole-fraction-3-1').fill('0.7812');
+  await expect(page.locator('#cell-3 div.error')).toContainText('All mole fractions must add up to 1');
+
+  // 13. Add 3rd mixture row (auto-fills remaining mole fraction 0.2096 with blank fluid)
+  await page.locator('#add-row-3').click();
+  await expect(page.locator('#fluid-component-selector-3-2')).toBeVisible();
+
+  // 14. Select Oxygen for 3rd component -> valid mixture (0.028958600656 kg/mol)
+  await page.locator('#fluid-component-selector-3-2').selectOption({ label: 'Oxygen' });
+  await expect(page.locator('#cell-3 div.error')).not.toBeAttached();
+  await pollFloatResult(1).toBeCloseTo(0.028958600656, precision);
+
+  // 15. Edit trivial constant name from MolarMass -> AirMM
+  await page.locator('#fluid-symbol-3 math-field.editable').click({ clickCount: 3 });
+  await page.locator('#fluid-symbol-3 math-field.editable').type('AirMM');
+  await page.keyboard.press('Escape');
+  await pollFloatResult(2).toBeCloseTo(0.028958600656, precision);
+
+  // 16. Delete 3rd mixture row -> sum drops below 1.0 and triggers validation error
+  await page.locator('#delete-row-3-2').click();
+  await expect(page.locator('#fluid-component-selector-3-2')).not.toBeAttached();
+  await expect(page.locator('#cell-3 div.error')).toContainText('All mole fractions must add up to 1');
+
+  // Undo FluidCell checkpoints 16..1
+  await page.getByRole('button', { name: 'Undo Delete Fluid Cell Custom Mixture Row' }).click();
+  await expect(page.locator('#cell-3 div.error')).not.toBeAttached();
+  await pollFloatResult(2).toBeCloseTo(0.028958600656, precision);
+
+  await page.getByRole('button', { name: 'Undo Edit Fluid Cell Constant Name' }).click();
+  await pollFloatResult(1).toBeCloseTo(0.028958600656, precision);
+  await expect(page.locator('#result-value-2')).toHaveText('AirMM');
+
+  await page.getByRole('button', { name: 'Undo Change Fluid Cell Mixture Component' }).click();
+  await expect(page.locator('#cell-3 div.error')).toContainText('Unknown fluid');
+
+  await page.getByRole('button', { name: 'Undo Add Fluid Cell Custom Mixture Row' }).click();
+  await expect(page.locator('#fluid-component-selector-3-2')).not.toBeAttached();
+  await expect(page.locator('#cell-3 div.error')).toContainText('All mole fractions must add up to 1');
+
+  await page.getByRole('button', { name: 'Undo Change Fluid Cell Mixture Component Mole Fraction' }).click();
+  await page.getByRole('button', { name: 'Undo Change Fluid Cell Mixture Component' }).click();
+  await page.getByRole('button', { name: 'Undo Change Fluid Cell Mixture Component Mole Fraction' }).click();
+  await page.getByRole('button', { name: 'Undo Change Fluid Cell Mixture Component' }).click();
+
+  await page.getByRole('button', { name: 'Undo Change Fluid Cell Output' }).click();
+  await expect(page.locator('#output-selector-3')).toHaveValue('D');
+
+  await page.getByRole('button', { name: 'Undo Change Fluid Cell Fluid' }).click();
+  await expect(page.locator('#concentration-input-3')).toHaveValue('0.3');
+  await pollFloatResult(0).toBeCloseTo(1038.04550699919, precision);
+
+  await page.getByRole('button', { name: 'Undo Fluid Cell Enable Use Sheet Fluid' }).click();
+  await expect(page.locator('#use-sheet-fluid-3')).not.toBeChecked();
+  await pollFloatResult(0).toBeCloseTo(998.207150467928, precision);
+
+  await page.getByRole('button', { name: 'Undo Fluid Cell Disable Use Sheet Fluid' }).click();
+  await expect(page.locator('#use-sheet-fluid-3')).toBeChecked();
+  await pollFloatResult(0).toBeCloseTo(1038.04550699919, precision);
+
+  await page.getByRole('button', { name: 'Undo Edit Fluid Cell Solution Concentration' }).click();
+  await expect(page.locator('#concentration-input-3')).toHaveValue(initialConc);
+
+  await page.getByRole('button', { name: 'Undo Change Fluid Cell Fluid' }).click();
+  await expect(page.locator('#fluid-selector-3')).toHaveValue('Water');
+  await pollFloatResult(0).toBeCloseTo(998.207150467928, precision);
+
+  await page.getByRole('button', { name: 'Undo Fluid Cell Enable Use Sheet Fluid' }).click();
+  await expect(page.locator('#use-sheet-fluid-3')).not.toBeChecked();
+  await expect(page.locator('#result-value-0')).toContainText('DGivenTP');
+
+  await page.getByRole('button', { name: /^Undo Insert Fluid (Properties )?Cell$/ }).click();
+  await expect(page.locator('#cell-3')).not.toBeAttached();
+
+  // Undo math cell setup back to clean sheet
+  for (let i = 0; i < 2; i++) {
+    await page.getByRole('button', { name: 'Undo Edit Math Cell' }).click();
+    await page.getByRole('button', { name: 'Undo Insert Math Cell' }).click();
+  }
+  await page.getByRole('button', { name: 'Undo Edit Math Cell' }).click();
+
+  await page.waitForSelector('text=Updating...', { state: 'detached' });
+  await expect(page.locator('#save-sheet ~ div.dot')).not.toBeVisible();
+
+  // Redo all edits back to final state
+  await page.getByRole('button', { name: 'Redo Edit Math Cell' }).click();
+  for (let i = 0; i < 2; i++) {
+    await page.getByRole('button', { name: 'Redo Insert Math Cell' }).click();
+    await page.getByRole('button', { name: 'Redo Edit Math Cell' }).click();
+  }
+
+  await page.getByRole('button', { name: /^Redo Insert Fluid (Properties )?Cell$/ }).click();
+  await page.getByRole('button', { name: 'Redo Fluid Cell Enable Use Sheet Fluid' }).click();
+  await page.getByRole('button', { name: 'Redo Change Fluid Cell Fluid' }).click();
+  await page.getByRole('button', { name: 'Redo Edit Fluid Cell Solution Concentration' }).click();
+  await pollFloatResult(0).toBeCloseTo(1038.04550699919, precision);
+
+  await page.getByRole('button', { name: 'Redo Fluid Cell Disable Use Sheet Fluid' }).click();
+  await page.getByRole('button', { name: 'Redo Fluid Cell Enable Use Sheet Fluid' }).click();
+  await page.getByRole('button', { name: 'Redo Change Fluid Cell Fluid' }).click();
+  await page.getByRole('button', { name: 'Redo Change Fluid Cell Output' }).click();
+  await page.getByRole('button', { name: 'Redo Change Fluid Cell Mixture Component' }).click();
+  await page.getByRole('button', { name: 'Redo Change Fluid Cell Mixture Component Mole Fraction' }).click();
+  await page.getByRole('button', { name: 'Redo Change Fluid Cell Mixture Component' }).click();
+  await page.getByRole('button', { name: 'Redo Change Fluid Cell Mixture Component Mole Fraction' }).click();
+  await page.getByRole('button', { name: 'Redo Add Fluid Cell Custom Mixture Row' }).click();
+  await page.getByRole('button', { name: 'Redo Change Fluid Cell Mixture Component' }).click();
+  await pollFloatResult(1).toBeCloseTo(0.028958600656, precision);
+
+  await page.getByRole('button', { name: 'Redo Edit Fluid Cell Constant Name' }).click();
+  await pollFloatResult(2).toBeCloseTo(0.028958600656, precision);
+
+  await page.getByRole('button', { name: 'Redo Delete Fluid Cell Custom Mixture Row' }).click();
+  await expect(page.locator('#redo')).toBeDisabled();
+  await expect(page.locator('#cell-3 div.error')).toContainText('All mole fractions must add up to 1');
+});
