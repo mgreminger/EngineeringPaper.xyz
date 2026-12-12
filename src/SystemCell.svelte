@@ -1,10 +1,9 @@
 <script lang="ts">
-  import appState from "./stores.svelte";
+  import appState, { storeUndoDiff, mathCellChanged, triggerSaveNeeded } from "./stores.svelte";
 
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
 
   import type SystemCell from "./cells/SystemCell.svelte";
-  import type { MathField as MathFieldClass } from "./cells/MathField.svelte";
 
   import MathField from "./MathField.svelte";
 
@@ -14,27 +13,136 @@
   import RowDelete from "carbon-icons-svelte/lib/RowDelete.svelte";
   import IconButton from "./IconButton.svelte";
   import { prepLatexForMarkdown } from "./utility";
+  import { getInitialParsingState } from "./parser/utility";
+  import type { SystemDefinition } from "./cells/SystemCell.svelte";
+  import type { EqualityStatement } from "./parser/types";
+  import type { Statement, SubQueryStatement } from "./parser/types";
+  import type { CellStatements } from "./types";
+  import type { FluidFunction } from "./cells/FluidCell.svelte";
+  import type { CodeCellFunction } from "./cells/CodeCell.svelte";
+  import type { GridInterpolationFunction, InterpolationFunction } from "./cells/DataTableCell.svelte";
 
   interface Props {
     index: number;
     systemCell: SystemCell;
-    mathCellChanged: () => void;
-    triggerSaveNeeded: (pendingMathCellChange?: boolean) => void;
   }
 
   let {
     index,
     systemCell,
-    mathCellChanged,
-    triggerSaveNeeded
   }: Props = $props();
 
-  let numVars = $state(0);
-  let numSolutions = $state(0);
-
-  let numRows = $derived(systemCell.expressionFields.length);
+  let numRows = $derived(systemCell.expressionLatexs.length);
 
   let containerDiv: HTMLDivElement;
+
+  let parameterListParsingState = $state(getInitialParsingState());
+  // svelte-ignore state_referenced_locally
+  let expressionParsingStates = $state(Array.from({ length: numRows }, () => getInitialParsingState()));
+
+  let expressionMathFields: MathField[] = [];
+
+  $effect.pre(() => {
+    if (expressionParsingStates.length !== numRows) {
+      expressionParsingStates = Array.from({ length: numRows }, (_, i) => expressionParsingStates[i] ?? getInitialParsingState());
+    }
+  });
+
+  let parsingError = $derived.by(() => {
+    return parameterListParsingState.parsingError || 
+           expressionParsingStates.some(value => value.parsingError);
+  });
+
+  let parsePending = $derived.by(() => {
+    return parameterListParsingState.parsePending ||
+           expressionParsingStates.reduce((accum, value) => accum || value.parsePending, false);
+  });
+
+  let { numVars, numSolutions } = $derived.by(() => {
+    let numVars = 0;
+    let numSolutions = 0;
+    
+    if ( appState.system_results[index] ) {
+      if ( !appState.system_results[index].error ) {
+        const vars = Object.getOwnPropertyNames(appState.system_results[index].solutions);
+        numVars = vars.length;
+        if (numVars > 0) {
+          numSolutions = appState.system_results[index].solutions[vars[0]].length;
+        } else {
+          numSolutions = 0;
+        }
+      }
+    }
+
+    return {numVars, numSolutions};
+  });
+
+  $effect(() => {
+    if ( appState.system_results[index] ) {
+      if ( !appState.system_results[index].error ) {
+        if (numVars === 0) {
+          appState.system_results[index].error = "Error: Empty solution";
+        }
+      }
+    }
+  });
+
+  let activeSolution = $derived.by(() => {
+    const statement = parameterListParsingState.statement;
+    if (statement && statement.type === "unknowns" && statement.numericalSolve) {
+      return 0;
+    }
+
+    if (appState.system_results[index] && systemCell.selectedSolution > numSolutions - 1) {
+      return 0;
+    }
+
+    return systemCell.selectedSolution;
+  });
+
+  $effect(() => {
+    activeSolution;
+    untrack(() => {
+      mathCellChanged();
+    });
+  })
+
+  let cellStatements: CellStatements = $derived.by(() => {
+    const statements: (Statement | SubQueryStatement)[] = [];
+    const endStatements: (Statement | SubQueryStatement)[] = [];
+    const subQueries: Map<string,SubQueryStatement> = new Map();
+    const systemDefinitions: SystemDefinition[] = [];
+    const fluidFunctions: FluidFunction[] = [];
+    const codeCellFunctions: CodeCellFunction[] = [];
+    const interpolationFunctions: (InterpolationFunction | GridInterpolationFunction)[] = [];
+
+    const systemDefinition = getSystemDefinition();
+    if (systemDefinition) {
+      systemDefinitions.push(systemDefinition);
+    }
+
+    return {
+      statements,
+      endStatements,
+      subQueries,
+      systemDefinitions,
+      fluidFunctions,
+      codeCellFunctions,
+      interpolationFunctions,
+    };
+  });
+
+  export function getParsePending() {
+    return parsePending;
+  }
+
+  export function getParsingError() {
+    return parsingError;
+  }
+
+  export function getCellStatements() {
+    return cellStatements;
+  }
 
   export function getMarkdown(centerEquations: boolean) {
     let startDelimiter: string;
@@ -50,9 +158,9 @@
     // render system
     let result = `${startDelimiter}\\text{System} = \\begin{cases} `;
 
-    for (const [row, expression] of systemCell.expressionFields.entries()) {
-      result += `${prepLatexForMarkdown(expression.latex)} & `;
-      if (row < systemCell.expressionFields.length - 1) {
+    for (const [row, expression] of systemCell.expressionLatexs.entries()) {
+      result += `${prepLatexForMarkdown(expression)} & `;
+      if (row < systemCell.expressionLatexs.length - 1) {
         result += " \\\\ ";
       }
     }
@@ -67,7 +175,7 @@
       } else {
         const vars = Object.getOwnPropertyNames(appState.system_results[index].solutions);
         for (const [row, var_name] of vars.entries()) {
-          result += `${var_name} & = \\quad ${appState.system_results[index].solutions[var_name][systemCell.selectedSolution]}`;
+          result += `${var_name} & = \\quad ${appState.system_results[index].solutions[var_name][activeSolution]}`;
           if (row < vars.length - 1) {
             result += " \\\\ ";
           }
@@ -98,44 +206,83 @@
 
   async function addRow() {
     systemCell.addRow();
-    appState.cells = appState.cells;
+    expressionParsingStates = [...expressionParsingStates, getInitialParsingState()];
+    storeUndoDiff("Add System Solve Cell Expression");
+
     await tick();
-    if (systemCell.expressionFields.slice(-1)[0].element) {
-      systemCell.expressionFields.slice(-1)[0].element.focus();
+    if (expressionMathFields.slice(-1)[0]) {
+      expressionMathFields.slice(-1)[0].focus();
     }
   }
 
   function deleteRow(rowIndex: number) {
     systemCell.deleteRow(rowIndex);
-    appState.cells[index] = appState.cells[index];
+    expressionParsingStates = [...expressionParsingStates.slice(0,rowIndex),
+                               ...expressionParsingStates.slice(rowIndex+1)];
+    storeUndoDiff("Delete System Solve Cell Expression");
 
     triggerSaveNeeded();
     mathCellChanged();
   }
 
-  async function parseLatex(latex: string, mathField: MathFieldClass) {
-    triggerSaveNeeded(true);
-    
-    await mathField.parseLatex(latex);
-    appState.cells[index] = appState.cells[index];
+  async function handleUpdate() {
     appState.system_results[index] = null;
-
-    mathCellChanged();
   }
 
-  function handleSelectedSolutionChange() {
+  function handleSelectedSolutionChange(solutionIndex: number) {
+    systemCell.selectedSolution = solutionIndex;
+    storeUndoDiff("Change System Solve Cell Selected Solution");
     triggerSaveNeeded();
     mathCellChanged();
   }
 
   function handleEnter(row: number) {
-    if (row < systemCell.expressionFields.length - 1) {
-      if (systemCell.expressionFields[row+1].element?.focus) {
-        systemCell.expressionFields[row+1].element?.focus();
+    if (row < systemCell.expressionLatexs.length - 1) {
+      if (expressionMathFields[row+1]) {
+        expressionMathFields[row+1].focus();
       }
     } else {
       addRow();
     }
+  }
+
+  function getSystemDefinition(): SystemDefinition | null {
+    const statements: EqualityStatement[] = [];
+    
+    for (const parsingState of expressionParsingStates) {
+      if (parsingState.parsingError || parsingState.statement.type !== "equality") {
+        return null;
+      } else {
+        statements.push(parsingState.statement);
+      }
+    }
+
+    let system: SystemDefinition | null = null;
+
+    if (parameterListParsingState.parsingError) {
+      return null;
+    } else {
+      const statement = parameterListParsingState.statement;
+      if (statement.type === "unknowns" && statement.numericalSolve === false) {
+        system = {
+          statements: statements,
+          variables: statement.ids,
+          numericalSolve: false,
+          selectedSolution: activeSolution
+        }
+      } else if (statement.type === "unknowns") {
+        system = {
+          statements: statements,
+          variables: statement.ids,
+          numericalSolve: true,
+          selectedSolution: activeSolution,
+          guesses: statement.guesses,
+          guessStatements: statement.statements
+        }
+      }
+    }
+
+    return system;
   }
 
   $effect( () => {
@@ -144,28 +291,6 @@
     }
   });
 
-  $effect( () => { 
-    if ( appState.system_results[index] ) {
-      if ( appState.system_results[index].error ) {
-        numVars = 0;
-        numSolutions = 0;
-      } else {
-        const vars = Object.getOwnPropertyNames(appState.system_results[index].solutions);
-        numVars = vars.length;
-        if (numVars > 0) {
-          numSolutions = appState.system_results[index].solutions[vars[0]].length;
-        } else {
-          numSolutions = 0;
-          appState.system_results[index].error = "Error: Empty solution";
-        }
-      }
-
-      if (systemCell.selectedSolution > numSolutions - 1) {
-        systemCell.selectedSolution = 0;
-      }
-    }
-  });
-  
 </script>
 
 
@@ -276,8 +401,8 @@
         System = 
       </div>
 
-      {#if systemCell.expressionFields}
-        {#each systemCell.expressionFields as mathField, i (mathField.id)}
+      {#if systemCell.expressionLatexs}
+        {#each {length: systemCell.expressionLatexs.length}, i}
           <div
             class="item math-field padded"
             id={`system-expression-${index}-${i}`}
@@ -285,17 +410,17 @@
           > 
             <MathField
               editable={true}
-              update={(e) => parseLatex(e.latex, mathField)}
+              type="equality"
+              bind:latex={systemCell.expressionLatexs[i]}
+              update={handleUpdate}
               enter={() => handleEnter(i)}
-              mathField={mathField}
-              parsingError={mathField.parsingError}
-              parsePending={mathField.parsePending}
-              bind:this={mathField.element}
-              latex={mathField.latex}
+              bind:parsingState={expressionParsingStates[i]}
+              bind:this={expressionMathFields[i]}
+              commit={() => storeUndoDiff("Edit System Solve Expression")}
             />
-            {#if mathField.parsingError && !mathField.parsePending}
+            {#if expressionParsingStates[i].parsingError && !expressionParsingStates[i].parsePending}
               <TooltipIcon direction="right" align="end">
-                <span slot="tooltipText">{mathField.parsingErrorMessage}</span>
+                <span slot="tooltipText">{expressionParsingStates[i].parsingErrorMessage}</span>
                 <Error class="error"/>
               </TooltipIcon>
             {/if}
@@ -365,9 +490,9 @@
                   type="radio"
                   id={`solution-radio-${index}-${j}`}
                   name={`selected_solution_${index}`}
-                  bind:group={systemCell.selectedSolution}
+                  checked={activeSolution === j}
                   value={j}
-                  onchange={handleSelectedSolutionChange}
+                  onchange={() => handleSelectedSolutionChange(j)}
                 >
               </div>
               {#if j === 0}
@@ -402,16 +527,15 @@
   >
     <MathField
       editable={true}
-      update={(e) => parseLatex(e.latex, systemCell.parameterListField)}
-      mathField={systemCell?.parameterListField}
-      parsingError={systemCell.parameterListField.parsingError}
-      parsePending={systemCell.parameterListField.parsePending}
-      bind:this={systemCell.parameterListField.element}
-      latex={systemCell.parameterListField.latex}
+      type="id_list"
+      bind:latex={systemCell.parameterListLatex}
+      update={handleUpdate}
+      bind:parsingState={parameterListParsingState}
+      commit={() => storeUndoDiff("Edit System Solve Cell Variable List")}
     />
-    {#if systemCell.parameterListField.parsingError && !systemCell.parameterListField.parsePending}
+    {#if parameterListParsingState.parsingError && !parameterListParsingState.parsePending}
       <TooltipIcon direction="right" align="end">
-        <span slot="tooltipText">{systemCell.parameterListField.parsingErrorMessage}</span>
+        <span slot="tooltipText">{parameterListParsingState.parsingErrorMessage}</span>
         <Error class="error"/>
       </TooltipIcon>
     {/if}

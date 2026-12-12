@@ -1,10 +1,9 @@
 <script lang="ts">
-  import appState from "./stores.svelte";
+  import appState, { storeUndoDiff, triggerSaveNeeded, mathCellChanged } from "./stores.svelte";
 
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
 
-  import CodeCell from "./cells/CodeCell.svelte";
-  import type { MathField as MathFieldClass } from "./cells/MathField.svelte";
+  import CodeCell, { type CodeCellFunction } from "./cells/CodeCell.svelte";
   import type { CodeCellResult } from "./resultTypes";
   import MathField from "./MathField.svelte";
   import IconButton from "./IconButton.svelte";
@@ -16,19 +15,23 @@
   import Error from "carbon-icons-svelte/lib/Error.svelte";
   import Copy from "carbon-icons-svelte/lib/Copy.svelte";
   import Information from "carbon-icons-svelte/lib/Information.svelte";
+  import { getInitialParsingState } from "./parser/utility";
+
+  import type { Statement, SubQueryStatement } from "./parser/types";
+  import type { CellStatements } from "./types";
+  import type { SystemDefinition } from "./cells/SystemCell.svelte";
+  import type { FluidFunction } from "./cells/FluidCell.svelte";
+  import { type GridInterpolationFunction, type InterpolationFunction } from "./cells/DataTableCell.svelte";
+
 
   interface Props {
     index: number;
     codeCell: CodeCell;
-    mathCellChanged: () => void;
-    triggerSaveNeeded: (pendingMathCellChange?: boolean) => void;
   }
 
   let {
     index,
     codeCell,
-    mathCellChanged,
-    triggerSaveNeeded
   }: Props = $props();
 
   let codeEditor: import("./CodeEditor.svelte").default;
@@ -38,8 +41,8 @@
 
   let codeCellResult = $derived.by(() => {
     let result: CodeCellResult | null = null;
-    if (codeCell.mathField.statement?.type === "codeCellFunction") {
-      result = appState.codeCellResults[codeCell.mathField.statement.name] ?? null;
+    if (parsingState.statement?.type === "codeCellFunction") {
+      result = appState.codeCellResults[parsingState.statement.name] ?? null;
     }
     return result;
   });
@@ -48,8 +51,12 @@
 
   const currentPyodideInfo = pyodideInfo.slice(-1)[0].info;
 
+  let neededPyodidePackages: Set<string> = $state(new Set(['numpy']));
+
+  const availableModulesRegExp = new RegExp(Object.keys(currentPyodideInfo.availablePackages).join("|"), "g");
+
   onMount(async () => {
-    codeCell.updateNeededPyodidePackages();
+    updateNeededPyodidePackages();
     CodeEditor = (await import("./CodeEditor.svelte")).default;
     await tick();
     if (appState.activeCell === index) {
@@ -57,8 +64,54 @@
     }
   });
 
+  let parsingState = $state(getInitialParsingState());
+
+  let cellStatements: CellStatements = $derived.by(() => {
+    const statements: (Statement | SubQueryStatement)[] = [];
+    const endStatements: (Statement | SubQueryStatement)[] = [];
+    const subQueries: Map<string,SubQueryStatement> = new Map();
+    const systemDefinitions: SystemDefinition[] = [];
+    const fluidFunctions: FluidFunction[] = [];
+    const codeCellFunctions: CodeCellFunction[] = [];
+    const interpolationFunctions: (InterpolationFunction | GridInterpolationFunction)[] = [];
+
+    const codeCellFunction = getCodeCellFunction();
+    if (codeCellFunction) {
+      codeCellFunctions.push(codeCellFunction);
+    }
+
+    return {
+      statements,
+      endStatements,
+      subQueries,
+      systemDefinitions,
+      fluidFunctions,
+      codeCellFunctions,
+      interpolationFunctions,
+    };
+  });
+
+  export function getParsePending() {
+    return parsingState.parsePending;
+  }
+
+  export function getParsingError() {
+    return parsingState.parsingError;
+  }
+
+  export function getCellStatements() {
+    return cellStatements;
+  }
+
   export function getMarkdown(centerEquations: boolean) {
     return "```python\n" + codeCell.code + "\n```\n\n";
+  }
+
+  function updateNeededPyodidePackages() {
+    const packageMatches: string[] = codeCell.code.match(availableModulesRegExp) || [];
+    const pyodideNames = packageMatches.map(key => currentPyodideInfo.availablePackages[key].pyodideName);
+    neededPyodidePackages = new Set(pyodideNames);
+    neededPyodidePackages.add('numpy');
   }
 
   function focus() {
@@ -67,27 +120,25 @@
     }
   }
 
-	function handleCodeEditorUpdate(data: {code: string}) {
-		codeCell.code = data.code;
-    codeCell.updateNeededPyodidePackages();
-
-    triggerSaveNeeded(true);
-    mathCellChanged();
-	}
-
-  async function parseLatex(latex: string, mathField: MathFieldClass) {
-    triggerSaveNeeded(true);
-    
-    await mathField.parseLatex(latex);
-
-    appState.cells[index] = appState.cells[index];
-
+  function handleSympyModeUpdate() {
+    storeUndoDiff(`${codeCell.sympyMode ? "Enable" : "Disable"} Code Cell SymPy Mode`);
+    triggerSaveNeeded();
     mathCellChanged();
   }
 
-  function handleUpdate() {
-    triggerSaveNeeded();
-    mathCellChanged();
+  function getCodeCellFunction(): CodeCellFunction | null {
+    if (!parsingState.parsingError && parsingState.statement.type === "codeCellFunction") {
+      return {
+        name: parsingState.statement.name,
+        code: codeCell.code,
+        inputDims: parsingState.statement.inputDims,
+        outputDims: parsingState.statement.outputDims,
+        sympyMode: codeCell.sympyMode,
+        neededPyodidePackages: [...neededPyodidePackages]
+      }
+    } else {
+      return null;
+    }
   }
 
   $effect(() => {
@@ -96,9 +147,19 @@
     }
   });
 
+  $effect(() => {
+    codeCell.code;
+
+    untrack(() => {
+      updateNeededPyodidePackages();
+      triggerSaveNeeded(true);
+      mathCellChanged();
+    });
+  });
+
   function handleFunctionNameCopy() {
-    if (!codeCell.mathField.parsingError && codeCell.mathField.statement.type === "codeCellFunction") {
-      window.navigator.clipboard.writeText(codeCell.mathField.statement.latexName);
+    if (!parsingState.parsingError && parsingState.statement.type === "codeCellFunction") {
+      window.navigator.clipboard.writeText(parsingState.statement.latexName);
     }
   }
   
@@ -156,18 +217,16 @@
   </label>
   <div class="row">
     <MathField
-      id={`code-cell-func-definition-${index}`}
+      idAttr={`code-cell-func-definition-${index}`}
       editable={true}
-      update={(e) => parseLatex(e.latex, codeCell.mathField)}
-      mathField={codeCell?.mathField}
-      parsingError={codeCell.mathField.parsingError}
-      parsePending={codeCell.mathField.parsePending}
-      bind:this={codeCell.mathField.element}
-      latex={codeCell.mathField.latex}
+      bind:latex={codeCell.latex}
+      type="code_func_def"
+      bind:parsingState={parsingState}
+      commit={() => storeUndoDiff("Edit Code Cell Function Definition")}
     />
-    {#if codeCell.mathField.parsingError}
+    {#if parsingState.parsingError}
       <TooltipIcon direction="right" align="end">
-        <span slot="tooltipText">{codeCell.mathField.parsingErrorMessage}</span>
+        <span slot="tooltipText">{parsingState.parsingErrorMessage}</span>
         <Error class="error"/>
       </TooltipIcon>
     {:else}
@@ -186,7 +245,7 @@
       id={`use-sympy-mode-${index}`}
       type="checkbox"
       bind:checked={codeCell.sympyMode}
-      onchange={handleUpdate}
+      onchange={handleSympyModeUpdate}
     />
     <label for={`use-sympy-mode-${index}`}>
       Use SymPy Mode
@@ -210,13 +269,11 @@
 
   <CodeEditor
     class="code-editor"
-	  code={codeCell.code}
+	  bind:code={codeCell.code}
+    {neededPyodidePackages}
     codeCellResult={codeCellResult}
-    codeCell={codeCell}
-	  update={handleCodeEditorUpdate}
-    mathCellChanged={mathCellChanged}
-    triggerSaveNeeded={triggerSaveNeeded}
     bind:this={codeEditor}
+    commit={() => storeUndoDiff("Edit Code Cell Code")}
   />
   {#if stdout}
     <pre class:hidden={appState.resultsInvalid}>{stdout}</pre>

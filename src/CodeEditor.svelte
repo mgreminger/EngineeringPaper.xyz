@@ -16,7 +16,6 @@
   import type { CodeCellResult } from "./resultTypes";
   import type { CodeContextRequest } from "./jediWrapper";
   import { mode } from "mathjs";
-  import type CodeCell from "./cells/CodeCell.svelte";
   import appState from "./stores.svelte";
   import { deleteCell } from "./stores.svelte";
 
@@ -25,27 +24,52 @@
   interface Props {
     code: string;
     codeCellResult: CodeCellResult | null;
-    codeCell: CodeCell;
+    neededPyodidePackages: Set<string>;
     class?: string;
-    update: (arg: { code: string }) => void;
     shiftEnter?: () => void;
     modifierEnter?: () => void;
-    mathCellChanged: () => void;
-    triggerSaveNeeded: (pendingMathCellChange?: boolean) => void;
+    commit?: () => void;
   }
 
-  let { code, codeCellResult, codeCell, class: className,
-        update, shiftEnter, modifierEnter, mathCellChanged, triggerSaveNeeded }: Props = $props();
+  let {
+    code = $bindable(""),
+    codeCellResult,
+    class: className,
+    neededPyodidePackages,
+    shiftEnter,
+    modifierEnter,
+    commit
+  }: Props = $props();
 
   let editor: EditorView;
+  let isDirty = false;
+  let updatingFromProp = false;
 
   let needsLinterRefresh = false;
+
+  let lastKnownCode = code;
 
   $effect(() => {
     if (codeCellResult && editor && !needsLinterRefresh) {
       needsLinterRefresh = true;
       editor.dispatch({});
       forceLinting(editor);
+    }
+  });
+
+  $effect(() => {
+    const incomingCode = code;
+    if (editor && incomingCode !== lastKnownCode) {
+      lastKnownCode = incomingCode;
+      isDirty = false;
+      updatingFromProp = true;
+      try {
+        editor.dispatch({
+          changes: { from: 0, to: editor.state.doc.length, insert: incomingCode }
+        });
+      } finally {
+        updatingFromProp = false;
+      }
     }
   });
 
@@ -63,8 +87,10 @@
         keymap.of([indentWithTab]),
         python(),
         EditorView.updateListener.of((viewUpdate) => {
-          if (viewUpdate.docChanged) {
-            update({ code: viewUpdate.state.doc.toString() });
+          if (viewUpdate.docChanged && !updatingFromProp) {
+            code = viewUpdate.state.doc.toString();
+            lastKnownCode = code;
+            isDirty = true;
           }
         }),
         errorLinter,
@@ -142,7 +168,7 @@
 
     const codeContextResult = await jediWrapper.getCodeContextResult({
       codeContextRequest,
-      neededPyodidePackages: [...codeCell.neededPyodidePackages]
+      neededPyodidePackages: [...neededPyodidePackages]
     });
     
     if (codeContextResult.autocompleteSuggestions.length === 0) {
@@ -179,7 +205,7 @@
 
     const codeContextResult = await jediWrapper.getCodeContextResult({
       codeContextRequest,
-      neededPyodidePackages: [...codeCell.neededPyodidePackages]
+      neededPyodidePackages: [...neededPyodidePackages]
     });
 
     if (!codeContextResult.hoverText) {
@@ -201,7 +227,7 @@
     }
   })
 
-  function handleKeydown(e: KeyboardEvent) {
+  async function handleKeydown(e: KeyboardEvent) {
     if (e.defaultPrevented) {
       return;
     }
@@ -229,9 +255,7 @@
           return;
         } else {
           if (appState.activeCell > -1 && appState.activeCell < appState.cells.length) {
-            deleteCell(appState.activeCell);
-            triggerSaveNeeded();
-            mathCellChanged();
+            await deleteCell(appState.activeCell);
           }
         }
         break;
@@ -240,7 +264,29 @@
     }
 
     e.preventDefault();
-  } 
+  }
+
+  function handleFocusOut(e: FocusEvent) {
+    const wrapper = e.currentTarget as HTMLElement;
+    const nextFocused = e.relatedTarget as Node | null;
+
+    // Ignore focus moving internally (e.g., into the formula/link tooltip or toolbar)
+    if (nextFocused && wrapper.contains(nextFocused)) {
+      return;
+    }
+
+    // Defer briefly in case clicking a non-focusable toolbar button temporarily sets relatedTarget to null
+    queueMicrotask(() => {
+      if (!wrapper.isConnected || wrapper.contains(document.activeElement)) {
+        return;
+      }
+
+      if (isDirty) {
+        isDirty = false;
+        commit?.();
+      }
+    });
+  }
 
 </script>
 
@@ -259,6 +305,7 @@
 <div
   class={className}
   onkeydowncapture={handleKeydown}
+  onfocusout={handleFocusOut}
   bind:this={editorDiv}
 >
 </div>
