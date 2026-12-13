@@ -375,11 +375,15 @@ export function markSaved() {
   appState.unsavedChange = false;
 }
 
-export function resetSheetUndoHistory() {
+export function resetSheetUndoHistory(setSaved = true) {
   undoState.past = [];
   undoState.future = [];
 
-  undoState.unchangedUndoLength = 0;
+  if (setSaved) {
+    undoState.unchangedUndoLength = 0;
+  } else {
+    undoState.unchangedUndoLength = -1;
+  }
 
   undoState.lastSnapshot = getSheetObject(false);
 
@@ -403,7 +407,7 @@ export function storeUndoDiff(description: string) {
     delta = diffEngine.diff(undoState.lastSnapshot, currentSnapshot);
   } catch (error) {
     console.warn(`Error creating undo diff: ${error}`)
-    resetSheetUndoHistory();
+    resetSheetUndoHistory(false);
   }
 
   // jsondiffpatch returns undefined if the objects are exactly identical
@@ -463,7 +467,7 @@ export async function undo() {
     mathCellChanged();
   } catch (error) {
     console.warn(`Error applying undo diff: ${error}`)
-    resetSheetUndoHistory();
+    resetSheetUndoHistory(false);
   } finally {
     applyingDiff = false;
   }
@@ -498,7 +502,7 @@ export async function redo() {
     mathCellChanged();
   } catch (error) {
     console.warn(`Error applying redo diff: ${error}`)
-    resetSheetUndoHistory();
+    resetSheetUndoHistory(false);
   } finally {
     applyingDiff = false;
   }
@@ -588,7 +592,7 @@ export function amendUndoEntry(entry: UndoHistoryEntry) {
     updateUndoState();
   } catch (error) {
     console.warn(`Error amending undo diff: ${error}`);
-    resetSheetUndoHistory();
+    resetSheetUndoHistory(false);
   }
 }
 
