@@ -36,7 +36,7 @@
   //@ts-ignore
   import { registerSW } from 'virtual:pwa-register';
 
-  import { get, set, update, delMany } from 'idb-keyval';
+  import { get, set, update, delMany, del } from 'idb-keyval';
 
   import {
     Modal,
@@ -236,9 +236,9 @@
 
   const autosaveInterval = 10000; // msec between check to see if an autosave is needed
   const checkpointPrefix = "temp-checkpoint-";
-  let numCheckpoints = $state(500); 
-  const minNumCheckpoints = 10;
-  const decrementNumCheckpoints = 20; 
+  let numCheckpoints = $state(50); 
+  const minNumCheckpoints = 5;
+  const decrementNumCheckpoints = 5; 
   let autosaveIntervalId: null | number = null;
 
   let showKeyboard = $derived(Boolean(appState.activeMathField));
@@ -1815,12 +1815,18 @@ Please include a link to this sheet in the email to assist in debugging the prob
         saveTime: new Date() 
       }
 
+      // get checkpoint hash, if it exists, so that it can be removed from indexeddb
+      let oldHash: string | null = window.location.pathname.slice(1);
+      if (!oldHash.startsWith(checkpointPrefix)) {
+        oldHash = null;
+      }
+
       // save the checkpoint
       try {
         await set(autosaveHash, $state.snapshot(checkpoint));
         currentState = `/${autosaveHash}`
         currentStateObject = window.history.state;
-        window.history.pushState(currentStateObject, "", currentState);
+        window.history.replaceState(currentStateObject, "", currentState);
         appState.autosaveNeeded = false;
       } catch(e) {
         console.log(`Error saving local checkpoint: ${e}`);
@@ -1829,9 +1835,25 @@ Please include a link to this sheet in the email to assist in debugging the prob
 
       // update checkpoint list
       if (!saveFailed) {
+        if (oldHash) {
+          try {
+            del(oldHash)
+          } catch(e) {
+            console.log(`Error deleting previous checkpoint: ${e}`);
+          }
+        }
+
         try {
           await update('checkpoints', (checkpoints) => {
             if (checkpoints) {
+              if (oldHash) {
+                for (let i = checkpoints.length -1; i >= 0; i--) {
+                  if (checkpoints[i].hash === oldHash) {
+                    checkpoints.splice(i,1);
+                    break;
+                  }
+                }
+              }
               checkpoints.push(checkpointInfo);
               return checkpoints;
             } else {
