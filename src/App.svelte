@@ -10,7 +10,8 @@
   import CodeCell from "./cells/CodeCell.svelte";
   import appState, { applySheetObject, debounceTime, redo, 
                      resetSheetUndoHistory, undo, markSaved, 
-                     storeUndoDiff} from "./stores.svelte";
+                     storeUndoDiff, undoState, setUndoState,
+                     type UndoState} from "./stores.svelte";
   import { deleteCell, addCell, incrementActiveCell, decrementActiveCell,
            resetSheet, getSheetJson, getSheetObject, clearResults,
            mathCellChanged, triggerSaveNeeded
@@ -336,7 +337,6 @@
 
     await refreshSheet(true);
 
-    markSaved();
     appState.autosaveNeeded = false;
 
     window.addEventListener("popstate", handleSheetChange);
@@ -997,7 +997,7 @@ Please include a link to this sheet in the email to assist in debugging the prob
     await updateRecentSheets( { url: window.location.href, title: appState.title, sheetId: appState.sheetId } );
   }
 
-  async function populatePage(sheet: Sheet, requestHistory: History): Promise<boolean> {
+  async function populatePage(sheet: Sheet, requestHistory: History, undoState?: UndoState): Promise<boolean> {
     if (appState.populatingPage) {
       // populatePage already in progress, error out so current process can finish
       return true;
@@ -1014,7 +1014,11 @@ Please include a link to this sheet in the email to assist in debugging the prob
 
       await applySheetObject(sheet);
 
-      resetSheetUndoHistory();
+      if (undoState) {
+        setUndoState(undoState);
+      } else {
+        resetSheetUndoHistory();
+      }
 
       if (!appState.history.map(item => item.hash !== "file" ? getSheetHash(new URL(item.url)) : "").includes(getSheetHash(window.location))) {
         appState.history = requestHistory;
@@ -1310,13 +1314,14 @@ with the file that is not opening attached, if possible. </p>`,
   async function restoreCheckpoint(hash: string) {
     modalInfo = {state: "restoring", modalOpen: true, heading: "Retrieving Autosave Checkpoint"};
 
-    let sheet: Sheet, requestHistory: History;
-    
+    let sheet: Sheet, requestHistory: History, undoState: UndoState | undefined;
+
     try{
       const checkpoint = await get(hash);
       if (checkpoint) {
         sheet = checkpoint.data as Sheet;
         requestHistory = checkpoint.history as History;
+        undoState = checkpoint.undoState as UndoState | undefined;
       } else {
         throw `Autosave checkpoint '${hash}' does not exist on this browser`;
       }
@@ -1341,7 +1346,7 @@ EngineeringPaper.xyz, use the "Enable Persistent Local Storage" option on the le
       return;
     }
 
-    const renderError = await populatePage(sheet, requestHistory);
+    const renderError = await populatePage(sheet, requestHistory, undoState);
 
     if (renderError) {
       modalInfo = {
@@ -1362,7 +1367,10 @@ Please include a link to this sheet in the email to assist in debugging the prob
     }
 
     modalInfo.modalOpen = false;
-    appState.unsavedChange = false;
+    if (!undoState)
+    {
+      appState.unsavedChange = false;
+    }
     appState.autosaveNeeded = false;
   }
 
@@ -1805,7 +1813,8 @@ Please include a link to this sheet in the email to assist in debugging the prob
 
       const checkpoint = {
         data: getSheetObject(true),
-        history: appState.history
+        history: appState.history,
+        undoState: undoState
       }
 
       const checkpointInfo = {

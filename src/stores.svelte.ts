@@ -329,26 +329,41 @@ type UndoHistoryEntry = {
 };
 
 const maxUndoEntries = 100;
-let unchangedUndoLength = 0;
-let past: UndoHistoryEntry[] = [];
-let future: UndoHistoryEntry[] = [];
-let lastSnapshot: Sheet | undefined;
 let applyingDiff = false;
 
-function updateUndoState() {
-  appState.unsavedChange = (past.length !== unchangedUndoLength);
+export type UndoState = {
+  unchangedUndoLength: number;
+  past: UndoHistoryEntry[];
+  future: UndoHistoryEntry[];
+  lastSnapshot: Sheet | undefined;
+};
 
-  if (past.length > 0) {
+export let undoState: UndoState = {
+  unchangedUndoLength: 0,
+  past: [],
+  future: [],
+  lastSnapshot: undefined,
+};
+
+export function setUndoState(newUndoState: UndoState) {
+  undoState = newUndoState;
+  updateUndoState();
+}
+
+function updateUndoState() {
+  appState.unsavedChange = (undoState.past.length !== undoState.unchangedUndoLength);
+
+  if (undoState.past.length > 0) {
     appState.undoAvailable = true;
-    appState.undoDescription = past[past.length-1].description;
+    appState.undoDescription = undoState.past[undoState.past.length-1].description;
   } else {
     appState.undoAvailable = false;
     appState.undoDescription = "";
   }
 
-  if (future.length > 0) {
+  if (undoState.future.length > 0) {
     appState.redoAvailable = true;
-    appState.redoDescription = future[future.length-1].description;
+    appState.redoDescription = undoState.future[undoState.future.length-1].description;
   } else {
     appState.redoAvailable = false;
     appState.redoDescription = "";
@@ -356,18 +371,17 @@ function updateUndoState() {
 }
 
 export function markSaved() {
-  unchangedUndoLength = past.length;
+  undoState.unchangedUndoLength = undoState.past.length;
   appState.unsavedChange = false;
 }
 
 export function resetSheetUndoHistory() {
-  past = [];
-  future = [];
+  undoState.past = [];
+  undoState.future = [];
 
-  // reset unchangedUndoLength to undefined, call markSaved() after to set unchangedUndoLength to 0
-  unchangedUndoLength = -1;
+  undoState.unchangedUndoLength = 0;
 
-  lastSnapshot = getSheetObject(false);
+  undoState.lastSnapshot = getSheetObject(false);
 
   updateUndoState();
 }
@@ -380,13 +394,13 @@ const diffEngine = create({
 });
 
 export function storeUndoDiff(description: string) {
-  if (applyingDiff || !lastSnapshot) return;
+  if (applyingDiff || !undoState.lastSnapshot) return;
   
   const currentSnapshot = getSheetObject(false);
 
   let delta: Delta | undefined;
   try {
-    delta = diffEngine.diff(lastSnapshot, currentSnapshot);
+    delta = diffEngine.diff(undoState.lastSnapshot, currentSnapshot);
   } catch (error) {
     console.warn(`Error creating undo diff: ${error}`)
     resetSheetUndoHistory();
@@ -400,21 +414,21 @@ export function storeUndoDiff(description: string) {
     }
 
     // If the saved state was in the future we are about to overwrite, destroy the pointer
-    if (unchangedUndoLength > past.length) {
-      unchangedUndoLength = -1;
+    if (undoState.unchangedUndoLength > undoState.past.length) {
+      undoState.unchangedUndoLength = -1;
     }
 
-    past.push({delta, description});
+    undoState.past.push({delta, description});
 
-    if (past.length > maxUndoEntries) {
-      past.shift();
-      unchangedUndoLength--;
+    if (undoState.past.length > maxUndoEntries) {
+      undoState.past.shift();
+      undoState.unchangedUndoLength--;
     }
 
     console.log('storeUndoDiff()...');
-    console.log(`appState.past.length=${past.length}`);
-    future = []; 
-    lastSnapshot = currentSnapshot;
+    console.log(`appState.past.length=${undoState.past.length}`);
+    undoState.future = []; 
+    undoState.lastSnapshot = currentSnapshot;
     
     updateUndoState();
   }
@@ -424,26 +438,26 @@ export async function undo() {
   // Capture any dangling unsaved changes before attempting undo
   storeUndoDiff("Sheet Edit");
 
-  if (past.length === 0) {
+  if (undoState.past.length === 0) {
     return;
   }
 
   applyingDiff = true;
 
   try {
-    const undoEntry = past.pop()!;
-    future.push(undoEntry);
+    const undoEntry = undoState.past.pop()!;
+    undoState.future.push(undoEntry);
 
     let currentState = getSheetObject(false);
     
     diffEngine.unpatch(currentState, undoEntry.delta);
     
-    lastSnapshot = currentState;
+    undoState.lastSnapshot = currentState;
     await applySheetObject(currentState, true);
     await tick();
 
     console.log('undo()...');
-    console.log(`appState.past.length=${past.length}`);
+    console.log(`appState.past.length=${undoState.past.length}`);
 
     updateUndoState();
     mathCellChanged();
@@ -459,26 +473,26 @@ export async function redo() {
   // Clear redo history if there is an untracked change
   storeUndoDiff("Sheet Edit");
 
-  if (future.length === 0) {
+  if (undoState.future.length === 0) {
     return;
   }
 
   applyingDiff = true;
 
   try {
-    const redoEntry = future.pop()!;
-    past.push(redoEntry);
+    const redoEntry = undoState.future.pop()!;
+    undoState.past.push(redoEntry);
 
     let currentState = getSheetObject(false);
     
     diffEngine.patch(currentState, redoEntry.delta);
     
-    lastSnapshot = currentState;
+    undoState.lastSnapshot = currentState;
     await applySheetObject(currentState, true);
     await tick();
 
     console.log('redo()...');
-    console.log(`appState.past.length=${past.length}`);
+    console.log(`appState.past.length=${undoState.past.length}`);
 
     updateUndoState();
     mathCellChanged();
@@ -491,39 +505,39 @@ export async function redo() {
 }
 
 export function getTopUndoEntry(): UndoHistoryEntry | undefined {
-  return past[past.length - 1];
+  return undoState.past[undoState.past.length - 1];
 }
 
 export function amendUndoEntry(entry: UndoHistoryEntry) {
-  if (applyingDiff || !lastSnapshot) return;
-  const idx = past.indexOf(entry);
+  if (applyingDiff || !undoState.lastSnapshot) return;
+  const idx = undoState.past.indexOf(entry);
   if (idx === -1) return;
 
   const currentSnapshot = getSheetObject(false);
-  const formatDiff = diffEngine.diff(lastSnapshot, currentSnapshot);
+  const formatDiff = diffEngine.diff(undoState.lastSnapshot, currentSnapshot);
   if (!formatDiff) return;
 
   try {
     // Fast path: no other undo entries were pushed while parsing finished
-    if (idx === past.length - 1) {
-      const prev = structuredClone(lastSnapshot);
+    if (idx === undoState.past.length - 1) {
+      const prev = structuredClone(undoState.lastSnapshot);
       diffEngine.unpatch(prev, entry.delta);
       const mergedDelta = diffEngine.diff(prev, currentSnapshot);
       if (mergedDelta) {
-        past[idx] = { delta: mergedDelta, description: entry.description };
+        undoState.past[idx] = { delta: mergedDelta, description: entry.description };
       } else {
-        past.pop();
-        if (unchangedUndoLength > past.length) {
-          unchangedUndoLength = -1;
+        undoState.past.pop();
+        if (undoState.unchangedUndoLength > undoState.past.length) {
+          undoState.unchangedUndoLength = -1;
         }
       }
-      lastSnapshot = currentSnapshot;
+      undoState.lastSnapshot = currentSnapshot;
       updateUndoState();
       return;
     }
 
     // Slow path: another action ran before parsing finished; patch intermediate cells by cell.id
-    const lastCellsById = new Map(lastSnapshot.cells.map((c) => [c.id, c]));
+    const lastCellsById = new Map(undoState.lastSnapshot.cells.map((c) => [c.id, c]));
     const cellDiffsById = new Map<number, UndoHistoryEntry["delta"]>();
     for (const currCell of currentSnapshot.cells) {
       const prevCell = lastCellsById.get(currCell.id);
@@ -535,10 +549,10 @@ export function amendUndoEntry(entry: UndoHistoryEntry) {
       }
     }
 
-    const snapshots: Sheet[] = [structuredClone(lastSnapshot)];
-    for (let i = past.length - 1; i >= idx; i--) {
+    const snapshots: Sheet[] = [structuredClone(undoState.lastSnapshot)];
+    for (let i = undoState.past.length - 1; i >= idx; i--) {
       const prev = structuredClone(snapshots[0]);
-      diffEngine.unpatch(prev, past[i].delta);
+      diffEngine.unpatch(prev, undoState.past[i].delta);
       snapshots.unshift(prev);
     }
 
@@ -556,21 +570,21 @@ export function amendUndoEntry(entry: UndoHistoryEntry) {
     for (let i = 0; i < snapshots.length - 1; i++) {
       const delta = diffEngine.diff(snapshots[i], snapshots[i + 1]);
       if (delta) {
-        updatedEntries.push({ delta, description: past[idx + i].description });
+        updatedEntries.push({ delta, description: undoState.past[idx + i].description });
       }
     }
 
-    const removedCount = past.length - idx;
-    past.splice(idx, removedCount, ...updatedEntries);
+    const removedCount = undoState.past.length - idx;
+    undoState.past.splice(idx, removedCount, ...updatedEntries);
     const countDelta = updatedEntries.length - removedCount;
-    if (countDelta !== 0 && unchangedUndoLength > idx) {
-      unchangedUndoLength =
-        unchangedUndoLength >= idx + removedCount
-          ? unchangedUndoLength + countDelta
+    if (countDelta !== 0 && undoState.unchangedUndoLength > idx) {
+      undoState.unchangedUndoLength =
+        undoState.unchangedUndoLength >= idx + removedCount
+          ? undoState.unchangedUndoLength + countDelta
           : -1;
     }
 
-    lastSnapshot = currentSnapshot;
+    undoState.lastSnapshot = currentSnapshot;
     updateUndoState();
   } catch (error) {
     console.warn(`Error amending undo diff: ${error}`);
