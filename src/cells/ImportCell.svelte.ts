@@ -2,6 +2,8 @@ import { BaseCell, type DatabaseImportCell } from "./BaseCell";
 
 
 export default class ImportCell extends BaseCell {
+  readonly description = "Import Sheet Cell";
+
   imports: string[] = $state();
 
   constructor (arg?: DatabaseImportCell) {

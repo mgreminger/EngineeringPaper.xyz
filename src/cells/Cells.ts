@@ -9,16 +9,15 @@ import PiecewiseCell from "./PiecewiseCell.svelte";
 import SystemCell from "./SystemCell.svelte";
 import FluidCell from "./FluidCell.svelte";
 import CodeCell from "./CodeCell.svelte";
-import type DeletedCell from "./DeletedCell";
 import type InsertCell from "./InsertCell";
 import ImportCell from "./ImportCell.svelte";
 import PageBreakCell from "./PageBreakCell";
 
 export type Cell = MathCell | PlotCell | TableCell | DocumentationCell |
-                   PiecewiseCell | SystemCell | DeletedCell | InsertCell | DataTableCell |
-                   CodeCell | ImportCell | PageBreakCell;
+                   PiecewiseCell | SystemCell | InsertCell | DataTableCell |
+                   CodeCell | ImportCell | PageBreakCell | FluidCell;
 
-export async function cellFactory(databaseCell: DatabaseCell, config: Config): 
+export async function cellFactory(databaseCell: DatabaseCell, config: Config, fromUndoRedo = false): 
     Promise<MathCell | DocumentationCell | PlotCell | TableCell | 
             PiecewiseCell | SystemCell | FluidCell | DataTableCell |
             CodeCell | ImportCell | PageBreakCell> {
@@ -29,7 +28,7 @@ export async function cellFactory(databaseCell: DatabaseCell, config: Config):
       return new DocumentationCell(databaseCell);
     case "plot":
       await PlotCell.init();
-      return new PlotCell(databaseCell);
+      return new PlotCell(databaseCell, fromUndoRedo);
     case "table":
       return new TableCell(databaseCell);
     case "dataTable":

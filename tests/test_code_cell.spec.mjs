@@ -2370,7 +2370,7 @@ test('Test syntax errors for reserved function names', async () => {
 test('Test sympy symbolic manipulation', async () => {
   const modifierKey = (await page.evaluate('window.modifierKey') )=== "metaKey" ? "Meta" : "Control";
 
-  await page.getByRole('button', { name: 'Sheet Settings' }).click();
+  await page.getByRole('button', { name: /^(?!Undo|Redo).*Sheet Settings/ }).click();
   await page.locator('label').filter({ hasText: 'Automatically Simplify' }).click();
   await page.getByRole('button', { name: 'Confirm' }).click();
 
